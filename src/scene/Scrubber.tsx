@@ -60,11 +60,11 @@ export default function Scrubber({ state, onChange }: Props) {
           onClick={() => setPlaying(!state.playing)}
           aria-label={state.playing ? 'Pause' : 'Play'}
           title={state.playing ? 'Pause' : 'Play'}
-          className="w-7 h-7 flex items-center justify-center rounded bg-neutral-800 border border-neutral-700 text-neutral-200 hover:border-neutral-500 text-sm"
+          className="w-7 h-7 flex items-center justify-center rounded bg-slate-900 border border-slate-700 text-slate-100 hover:border-slate-500 text-sm"
         >
           {state.playing ? '⏸' : '▶'}
         </button>
-        <span className="text-neutral-200 text-xs font-mono tabular-nums w-20">{fmt(Math.floor(state.clockMinutes))}</span>
+        <span className="text-slate-100 text-xs font-mono tabular-nums w-20">{fmt(Math.floor(state.clockMinutes))}</span>
         {/* Speed picker */}
         <div className="flex gap-1 ml-auto">
           {SPEEDS.map((s) => (
@@ -75,8 +75,8 @@ export default function Scrubber({ state, onChange }: Props) {
               className={[
                 'px-1.5 py-0.5 rounded text-[10px] font-mono border transition-colors',
                 state.speedMultiplier === s
-                  ? 'bg-cyan-500/20 border-cyan-500 text-cyan-300'
-                  : 'bg-black/60 border-neutral-700 text-neutral-500 hover:border-neutral-500 hover:text-neutral-300',
+                  ? 'bg-cyan-500/20 border-cyan-400 text-cyan-200'
+                  : 'bg-slate-900/80 border-slate-700 text-slate-300 hover:border-slate-500 hover:text-white',
               ].join(' ')}
             >
               {s}×
@@ -107,8 +107,8 @@ export default function Scrubber({ state, onChange }: Props) {
             className={[
               'flex-1 py-0.5 rounded text-[10px] font-mono border transition-colors',
               state.weekday === i
-                ? 'bg-cyan-500/20 border-cyan-500 text-cyan-300'
-                : 'bg-black/60 border-neutral-700 text-neutral-500 hover:border-neutral-500 hover:text-neutral-200',
+                ? 'bg-cyan-500/20 border-cyan-400 text-cyan-200'
+                : 'bg-slate-900/80 border-slate-700 text-slate-300 hover:border-slate-500 hover:text-white',
             ].join(' ')}
           >
             {d}

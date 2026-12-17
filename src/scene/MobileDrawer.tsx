@@ -1,23 +1,22 @@
 /**
- * 390px mobile bottom drawer — collapses to leave canvas unobstructed.
- * Shows camera presets, scrubber, quick stats at ≤390px viewport.
+ * Collapsible mobile bottom dock for <640px screens — leaves canvas open by default
+ * and never duplicates the top bar.
  */
+import { useState } from 'react';
 import type { CameraPreset } from './cameras';
 import type { ScrubberState } from './Scrubber';
 import Scrubber from './Scrubber';
-import type { FreshnessBadge } from '../engine/cache';
 
 interface Props {
   preset: CameraPreset;
   onPreset: (p: CameraPreset) => void;
   scrubberState: ScrubberState;
   onScrubberChange: (s: ScrubberState) => void;
-  buildingCount: number;
-  badge: FreshnessBadge;
-  onForceRefresh: () => void;
-  refreshing: boolean;
-  onOpenCityHall: () => void;
-  onOpenConflicts: () => void;
+  cityHallOpen: boolean;
+  conflictOpen: boolean;
+  legendOpen: boolean;
+  onToggleCityHall: () => void;
+  onToggleConflicts: () => void;
   conflictCount: number;
   onToggleLegend: () => void;
 }
@@ -30,18 +29,10 @@ const PRESETS: { id: CameraPreset; label: string }[] = [
   { id: 'aws-district', label: 'AWS' },
 ];
 
-function FreshChip({ badge }: { badge: FreshnessBadge }) {
-  const color =
-    badge.kind === 'live'
-      ? 'text-emerald-400 border-emerald-800'
-      : badge.kind === 'cached'
-        ? 'text-amber-400 border-amber-800'
-        : 'text-neutral-500 border-neutral-700';
-  return (
-    <span className={`text-[10px] font-mono tabular-nums border rounded px-1 py-0.5 ${color}`}>
-      {badge.label}
-    </span>
-  );
+function fmtTime(minutes: number): string {
+  const h = Math.floor(minutes / 60) % 24;
+  const m = Math.floor(minutes) % 60;
+  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
 }
 
 export default function MobileDrawer({
@@ -49,86 +40,103 @@ export default function MobileDrawer({
   onPreset,
   scrubberState,
   onScrubberChange,
-  buildingCount,
-  badge,
-  onForceRefresh,
-  refreshing,
-  onOpenCityHall,
-  onOpenConflicts,
+  cityHallOpen,
+  conflictOpen,
+  legendOpen,
+  onToggleCityHall,
+  onToggleConflicts,
   conflictCount,
   onToggleLegend,
 }: Props) {
+  const [scrubberOpen, setScrubberOpen] = useState(false);
+
   return (
-    /* Only visible on small screens (sm:hidden) */
-    <div className="sm:hidden absolute bottom-0 left-0 right-0 z-30 bg-[#0B0B0B] border-t border-[#242424] pointer-events-auto">
-      {/* Top handle bar */}
-      <div className="flex items-center gap-2 px-3 py-1.5 border-b border-[#242424]">
-        <span className="text-neutral-500 text-[10px] font-mono tabular-nums">{buildingCount} bldg</span>
-        <FreshChip badge={badge} />
+    <div className="sm:hidden mt-auto bg-[#070b14]/90 backdrop-blur-md border-t border-slate-800 pointer-events-auto">
+      {/* Row 1: Action drawers + Scrubber toggle */}
+      <div className="flex items-center gap-1.5 px-3 py-1.5 border-b border-slate-800/80">
         <button
-          onClick={onForceRefresh}
-          disabled={refreshing}
-          aria-label="Force refresh"
-          title="Force Refresh"
-          className="text-neutral-500 hover:text-neutral-200 disabled:opacity-40 text-xs"
+          onClick={onToggleCityHall}
+          aria-pressed={cityHallOpen}
+          aria-label="Toggle City Hall"
+          className={[
+            'px-2 py-1 rounded text-xs font-mono border transition-colors',
+            cityHallOpen
+              ? 'bg-cyan-500/20 border-cyan-400 text-cyan-200'
+              : 'bg-slate-900/80 border-slate-700 text-slate-300',
+          ].join(' ')}
         >
-          ↻
+          🏛 Hall
         </button>
-        <div className="ml-auto flex gap-1.5">
-          <button
-            onClick={onOpenCityHall}
-            aria-label="Open City Hall"
-            title="City Hall"
-            className="text-neutral-400 hover:text-neutral-100 text-xs border border-neutral-700 rounded px-2 py-0.5"
-          >
-            🏛
-          </button>
-          <button
-            onClick={onOpenConflicts}
-            aria-label={`Open conflict radar (${conflictCount})`}
-            title="Conflict Radar"
-            className={[
-              'text-xs border rounded px-2 py-0.5',
-              conflictCount > 0
-                ? 'text-rose-300 border-rose-800 hover:border-rose-500'
-                : 'text-neutral-400 border-neutral-700 hover:text-neutral-100',
-            ].join(' ')}
-          >
-            ⚡{conflictCount > 0 ? ` ${conflictCount}` : ''}
-          </button>
-          <button
-            onClick={onToggleLegend}
-            aria-label="Toggle legend"
-            title="Legend"
-            className="text-neutral-400 hover:text-neutral-100 text-xs border border-neutral-700 rounded px-2 py-0.5"
-          >
-            🗺
-          </button>
-        </div>
+
+        <button
+          onClick={onToggleConflicts}
+          aria-pressed={conflictOpen}
+          aria-label={`Toggle Conflict Radar (${conflictCount})`}
+          className={[
+            'px-2 py-1 rounded text-xs font-mono border transition-colors',
+            conflictOpen
+              ? 'bg-rose-500/25 border-rose-500 text-rose-200'
+              : conflictCount > 0
+                ? 'bg-rose-950/60 border-rose-700/80 text-rose-300'
+                : 'bg-slate-900/80 border-slate-700 text-slate-300',
+          ].join(' ')}
+        >
+          ⚡ {conflictCount}
+        </button>
+
+        <button
+          onClick={onToggleLegend}
+          aria-pressed={legendOpen}
+          aria-label="Toggle City Guide"
+          className={[
+            'px-2 py-1 rounded text-xs font-mono border transition-colors',
+            legendOpen
+              ? 'bg-cyan-500/20 border-cyan-400 text-cyan-200'
+              : 'bg-slate-900/80 border-slate-700 text-slate-300',
+          ].join(' ')}
+        >
+          🗺
+        </button>
+
+        <button
+          onClick={() => setScrubberOpen((v) => !v)}
+          aria-expanded={scrubberOpen}
+          aria-label="Toggle 24h time scrubber"
+          className={[
+            'ml-auto px-2.5 py-1 rounded text-xs font-mono tabular-nums border transition-colors',
+            scrubberOpen
+              ? 'bg-cyan-500/20 border-cyan-400 text-cyan-200'
+              : 'bg-slate-900/80 border-slate-700 text-slate-300',
+          ].join(' ')}
+        >
+          🕒 {fmtTime(scrubberState.clockMinutes)} {scrubberOpen ? '▾' : '▴'}
+        </button>
       </div>
 
-      {/* Camera presets */}
-      <div className="flex gap-1 px-2 py-1.5 overflow-x-auto scrollbar-none">
+      {/* Expandable 24h Time Scrubber */}
+      {scrubberOpen && (
+        <div className="px-3 py-2 border-b border-slate-800/80 bg-black/30">
+          <Scrubber state={scrubberState} onChange={onScrubberChange} />
+        </div>
+      )}
+
+      {/* Row 2: Camera presets (5-column grid fits crisp at 360px-390px without clipping) */}
+      <div className="grid grid-cols-5 gap-1.5 px-2.5 py-2">
         {PRESETS.map((p) => (
           <button
             key={p.id}
             onClick={() => onPreset(p.id)}
             aria-pressed={preset === p.id}
             className={[
-              'shrink-0 px-3 py-1 rounded text-xs font-mono border transition-colors',
+              'px-1 py-1.5 rounded-md text-[11px] font-mono border text-center truncate transition-colors',
               preset === p.id
-                ? 'bg-cyan-500/20 border-cyan-500 text-cyan-300'
-                : 'bg-black/60 border-neutral-700 text-neutral-400 hover:border-neutral-500 hover:text-neutral-200',
+                ? 'bg-cyan-500/20 border-cyan-400 text-cyan-200'
+                : 'bg-slate-900/80 border-slate-700 text-slate-300',
             ].join(' ')}
           >
             {p.label}
           </button>
         ))}
-      </div>
-
-      {/* Scrubber */}
-      <div className="px-3 pb-3 pt-1">
-        <Scrubber state={scrubberState} onChange={onScrubberChange} />
       </div>
     </div>
   );

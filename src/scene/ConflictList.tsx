@@ -1,9 +1,7 @@
 /**
- * Conflict List with drag-stagger simulator + Apply to Saeyon.
- * Shows radar conflicts; allows dragging a schedule +15m/+30m/weekday to resolve.
- * "Apply to Saeyon" POSTs to /api/saeyon-schedule.
+ * Conflict List with labeled stagger chips + Apply to Saeyon.
  */
-import { useState } from 'react';
+import { useState, useMemo } from 'react';
 import type { Collision, StaggerSuggestion } from '../engine/collisions';
 import type { TrainSchedule } from '../engine/trainScheduler';
 
@@ -26,10 +24,8 @@ interface Props {
   onClose: () => void;
   collisions: Collision[];
   schedules: TrainSchedule[];
-  /** called when user drags/shifts — parent updates stager state */
   onStaggerChange: (edits: StaggerEdit[]) => void;
   staggerEdits: StaggerEdit[];
-  /** POST to Saeyon API */
   onApplyToSaeyon: (edits: StaggerEdit[]) => Promise<void>;
   applying: boolean;
   applyError: string | null;
@@ -37,69 +33,81 @@ interface Props {
 
 function SuggestionChip({
   s,
+  schedName,
   active,
   onToggle,
 }: {
   s: StaggerSuggestion;
+  schedName: string;
   active: boolean;
   onToggle: () => void;
 }) {
+  const shortSched = schedName.replace(/^sched-/i, '').split(' ')[0];
+  const actionLabel =
+    s.offsetMinutes !== undefined
+      ? `+${s.offsetMinutes}m`
+      : s.weekday !== undefined
+        ? WEEKDAY_NAMES[s.weekday]
+        : '?';
+
   return (
     <button
       onClick={onToggle}
       aria-pressed={active}
-      title={s.reason}
+      title={`${schedName}: ${s.reason}`}
       className={[
-        'px-1.5 py-0.5 rounded text-[10px] font-mono border transition-colors cursor-pointer select-none',
+        'px-2 py-1 rounded text-[11px] font-mono border transition-colors cursor-pointer select-none',
         active
-          ? 'bg-emerald-500/20 border-emerald-500 text-emerald-300'
-          : 'bg-black/60 border-neutral-700 text-neutral-500 hover:border-neutral-500 hover:text-neutral-200',
+          ? 'bg-emerald-500/20 border-emerald-400 text-emerald-200'
+          : 'bg-slate-900/80 border-slate-700 text-slate-300 hover:border-slate-500 hover:text-white',
       ].join(' ')}
     >
-      {s.offsetMinutes !== undefined ? `+${s.offsetMinutes}m` : s.weekday !== undefined ? WEEKDAY_NAMES[s.weekday] : '?'}
+      <span className="text-slate-400 mr-1">{shortSched}</span>
+      <span className="font-semibold">{actionLabel}</span>
     </button>
   );
 }
 
 function ConflictCard({
   collision,
+  scheduleNames,
   staggerEdits,
   onToggleSuggestion,
 }: {
   collision: Collision;
+  scheduleNames: Map<string, string>;
   staggerEdits: StaggerEdit[];
   onToggleSuggestion: (edit: StaggerEdit) => void;
 }) {
   const hasEdit = collision.suggestions.some((s) =>
     staggerEdits.some((e) => e.scheduleId === s.scheduleId),
   );
+  const displaySchedules = collision.scheduleIds.map((id) => scheduleNames.get(id) ?? id);
+
   return (
     <div
       className={[
-        'rounded border px-3 py-2 space-y-1.5',
-        hasEdit ? 'border-emerald-800 bg-emerald-950/20' : 'border-neutral-800 bg-black/40',
+        'rounded-lg border px-3 py-2.5 space-y-2',
+        hasEdit ? 'border-emerald-700/80 bg-emerald-950/25' : 'border-slate-800 bg-slate-900/60',
       ].join(' ')}
     >
-      {/* Header */}
       <div className="flex items-center gap-1.5">
         <span
-          className={`text-[10px] font-mono uppercase rounded px-1 ${collision.kind === 'skyscraper' ? 'text-rose-400 bg-rose-950/40' : 'text-amber-400 bg-amber-950/40'}`}
+          className={`text-[10px] font-mono uppercase rounded px-1.5 py-0.5 ${collision.kind === 'skyscraper' ? 'text-rose-300 bg-rose-950/70' : 'text-amber-300 bg-amber-950/70'}`}
         >
-          {collision.kind === 'skyscraper' ? '⚠ skyscraper' : '◈ district'}
+          {collision.kind === 'skyscraper' ? '⚠ same model' : '◈ same provider'}
         </span>
-        <span className="text-neutral-500 text-[10px] font-mono tabular-nums">
+        <span className="text-slate-400 text-[10px] font-mono tabular-nums">
           {WEEKDAY_NAMES[collision.weekday]} {minuteLabel(collision.minuteWindow[0])}–{minuteLabel(collision.minuteWindow[1])}
         </span>
-        {hasEdit && <span className="ml-auto text-emerald-400 text-[10px]">✓ staged</span>}
+        {hasEdit && <span className="ml-auto text-emerald-300 text-[10px] font-mono">✓ staged</span>}
       </div>
 
-      {/* Schedule IDs */}
-      <div className="text-neutral-400 text-[10px] font-mono truncate">
-        {collision.scheduleIds.join(' · ')}
+      <div className="text-slate-200 text-xs font-medium leading-snug">
+        {displaySchedules.join(' vs ')}
       </div>
 
-      {/* Stagger chips — drag-style: click to toggle edit */}
-      <div className="flex flex-wrap gap-1">
+      <div className="flex flex-wrap gap-1.5">
         {collision.suggestions.map((s, i) => {
           const edit: StaggerEdit = {
             scheduleId: s.scheduleId,
@@ -116,6 +124,7 @@ function ConflictCard({
             <SuggestionChip
               key={i}
               s={s}
+              schedName={scheduleNames.get(s.scheduleId) ?? s.scheduleId}
               active={active}
               onToggle={() => onToggleSuggestion(edit)}
             />
@@ -130,7 +139,7 @@ export default function ConflictList({
   open,
   onClose,
   collisions,
-  schedules: _schedules,
+  schedules,
   onStaggerChange,
   staggerEdits,
   onApplyToSaeyon,
@@ -138,6 +147,14 @@ export default function ConflictList({
   applyError,
 }: Props) {
   const [applySuccess, setApplySuccess] = useState(false);
+
+  const scheduleNames = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const s of schedules) {
+      map.set(s.id, s.name);
+    }
+    return map;
+  }, [schedules]);
 
   if (!open) return null;
 
@@ -164,44 +181,41 @@ export default function ConflictList({
 
   const resolvedCount = collisions.filter((c) =>
     c.suggestions.some((s) =>
-      staggerEdits.some(
-        (e) => e.scheduleId === s.scheduleId,
-      ),
+      staggerEdits.some((e) => e.scheduleId === s.scheduleId),
     ),
   ).length;
 
   return (
     <div
-      className="absolute top-12 right-4 z-30 w-80 bg-[#0B0B0B] border border-[#242424] rounded-lg shadow-2xl pointer-events-auto flex flex-col max-h-[80vh]"
+      className="absolute top-14 left-3 right-3 sm:left-auto sm:right-4 sm:w-80 z-30 bg-[#090d16]/92 backdrop-blur-md border border-slate-700/80 rounded-xl shadow-2xl pointer-events-auto flex flex-col max-h-[calc(100vh-13rem)]"
       role="dialog"
       aria-label="Conflict list"
     >
-      {/* Header */}
-      <div className="flex items-center gap-2 px-4 py-2.5 border-b border-[#242424] shrink-0">
-        <span className="text-neutral-100 text-sm font-semibold tracking-tight flex-1">
+      <div className="flex items-center gap-2 px-4 py-2.5 border-b border-slate-800 shrink-0">
+        <span className="text-slate-100 text-sm font-semibold tracking-tight flex-1">
           ⚡ Conflict Radar
         </span>
         {collisions.length > 0 && (
-          <span className="text-rose-400 text-xs font-mono tabular-nums">{collisions.length} conflict{collisions.length !== 1 ? 's' : ''}</span>
+          <span className="text-rose-300 text-xs font-mono tabular-nums">{collisions.length} conflict{collisions.length !== 1 ? 's' : ''}</span>
         )}
-        <button onClick={onClose} aria-label="Close conflict list" className="text-neutral-500 hover:text-neutral-200 text-sm">
+        <button onClick={onClose} aria-label="Close conflict list" className="text-slate-400 hover:text-white text-sm px-1">
           ✕
         </button>
       </div>
 
-      {/* Body */}
-      <div className="overflow-y-auto flex-1 px-3 py-3 space-y-2">
+      <div className="overflow-y-auto flex-1 px-3 py-3 space-y-2.5">
         {collisions.length === 0 ? (
-          <div className="text-center py-6 text-emerald-400 text-xs font-mono">✓ No conflicts detected</div>
+          <div className="text-center py-6 text-emerald-300 text-xs font-mono">✓ No schedule conflicts detected</div>
         ) : (
           <>
-            <div className="text-neutral-600 text-[10px] mb-1">
-              Click chips to stage stagger edits. {resolvedCount}/{collisions.length} resolved.
+            <div className="text-slate-400 text-[11px] mb-1">
+              Tap stagger chips to offset schedules. {resolvedCount}/{collisions.length} covered.
             </div>
             {collisions.map((c, i) => (
               <ConflictCard
                 key={i}
                 collision={c}
+                scheduleNames={scheduleNames}
                 staggerEdits={staggerEdits}
                 onToggleSuggestion={toggleSuggestion}
               />
@@ -210,19 +224,18 @@ export default function ConflictList({
         )}
       </div>
 
-      {/* Footer — Apply to Saeyon */}
       {collisions.length > 0 && (
-        <div className="px-3 pb-3 pt-2 border-t border-[#242424] shrink-0 space-y-1.5">
+        <div className="px-3 pb-3 pt-2.5 border-t border-slate-800 shrink-0 space-y-1.5">
           {applyError && (
-            <div className="text-rose-400 text-[10px] font-mono">{applyError}</div>
+            <div className="text-rose-300 text-[11px] font-mono">{applyError}</div>
           )}
           {applySuccess && (
-            <div className="text-emerald-400 text-[10px] font-mono">✓ Applied to Saeyon</div>
+            <div className="text-emerald-300 text-[11px] font-mono">✓ Stagger edits sent to Saeyon</div>
           )}
           <button
             onClick={handleApply}
             disabled={applying || staggerEdits.length === 0}
-            className="w-full py-1.5 rounded text-xs font-semibold bg-cyan-600 hover:bg-cyan-500 disabled:opacity-40 disabled:cursor-not-allowed text-black transition-colors"
+            className="w-full py-2 rounded-lg text-xs font-semibold bg-cyan-500 hover:bg-cyan-400 disabled:opacity-40 disabled:cursor-not-allowed text-slate-950 transition-colors"
             aria-label="Apply stagger edits to Saeyon"
           >
             {applying ? 'Applying…' : `Apply to Saeyon (${staggerEdits.length} edit${staggerEdits.length !== 1 ? 's' : ''})`}

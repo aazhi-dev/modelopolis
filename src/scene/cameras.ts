@@ -14,24 +14,24 @@ const RAIL_ELEVATION = 15;
 
 const PRESETS: Record<CameraPreset, CameraState> = {
   overview: {
-    position: new THREE.Vector3(0, 400, 350),
-    target: new THREE.Vector3(0, 0, 0),
+    position: new THREE.Vector3(185, 165, 275),
+    target: new THREE.Vector3(0, 14, -10),
   },
   'street-fly': {
-    position: new THREE.Vector3(0, 8, 80),
-    target: new THREE.Vector3(0, 10, 0),
+    position: new THREE.Vector3(-55, 24, 92),
+    target: new THREE.Vector3(15, 18, -25),
   },
   'train-cam': {
-    position: new THREE.Vector3(0, RAIL_ELEVATION + 5, 80),
+    position: new THREE.Vector3(0, RAIL_ELEVATION + 10, 90),
     target: new THREE.Vector3(0, RAIL_ELEVATION, 0),
   },
   'cf-harbor': {
-    position: new THREE.Vector3(-400, 60, 60),
-    target: new THREE.Vector3(-400, 0, -50),
+    position: new THREE.Vector3(-330, 58, 55),
+    target: new THREE.Vector3(-400, 10, -50),
   },
   'aws-district': {
-    position: new THREE.Vector3(400, 60, 60),
-    target: new THREE.Vector3(400, 0, -50),
+    position: new THREE.Vector3(330, 58, 55),
+    target: new THREE.Vector3(400, 10, -50),
   },
 };
 
@@ -68,7 +68,7 @@ export function applyTrainCam(
   trainPosition: THREE.Vector3,
   trainDirection: THREE.Vector3,
 ): void {
-  const offset = trainDirection.clone().multiplyScalar(-20).add(new THREE.Vector3(0, 8, 0));
+  const offset = trainDirection.clone().multiplyScalar(-24).add(new THREE.Vector3(0, 9, 0));
   camera.position.copy(trainPosition).add(offset);
-  camera.lookAt(trainPosition.clone().add(trainDirection.clone().multiplyScalar(10)));
+  camera.lookAt(trainPosition.clone().add(trainDirection.clone().multiplyScalar(14)));
 }

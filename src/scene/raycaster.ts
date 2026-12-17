@@ -1,8 +1,8 @@
 /**
- * Raycast picking for buildings and trains.
- * Returns the userData of the first intersected mesh.
+ * Raycast picking for instanced buildings, roof props, trains, and infra districts.
  */
 import * as THREE from 'three';
+import type { BuildingDef } from '../engine/cityLayout';
 
 export interface PickResult {
   kind: 'building' | 'train' | 'cf' | 'aws' | 'none';
@@ -19,13 +19,29 @@ export interface PickResult {
 const _raycaster = new THREE.Raycaster();
 const _mouse = new THREE.Vector2();
 
+function resolveUserData(object: THREE.Object3D | null): Record<string, unknown> {
+  let curr: THREE.Object3D | null = object;
+  while (curr) {
+    const ud = curr.userData as Record<string, unknown> | undefined;
+    if (ud && (ud.buildingId || ud.instanceIndex !== undefined || ud.trainId || ud.cfKind || ud.awsKind)) {
+      return ud;
+    }
+    curr = curr.parent;
+  }
+  return (object?.userData ?? {}) as Record<string, unknown>;
+}
+
 export function pickScene(
   event: MouseEvent,
   canvas: HTMLCanvasElement,
   camera: THREE.Camera,
   pickTargets: THREE.Object3D[],
+  buildings?: BuildingDef[],
 ): PickResult {
   const rect = canvas.getBoundingClientRect();
+  if (rect.width === 0 || rect.height === 0) {
+    return { kind: 'none', id: '', label: '', point: new THREE.Vector3() };
+  }
   _mouse.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
   _mouse.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
 
@@ -33,7 +49,19 @@ export function pickScene(
   const intersects = _raycaster.intersectObjects(pickTargets, true);
 
   for (const hit of intersects) {
-    const ud = hit.object.userData as Record<string, unknown>;
+    // Handle InstancedMesh skyscraper hits via instanceId
+    if (hit.instanceId !== undefined && buildings && buildings[hit.instanceId]) {
+      const b = buildings[hit.instanceId];
+      return {
+        kind: 'building',
+        id: b.id,
+        label: b.label,
+        point: hit.point,
+        modelId: b.modelId,
+      };
+    }
+
+    const ud = resolveUserData(hit.object);
     if (ud.buildingId || ud.instanceIndex !== undefined) {
       return {
         kind: 'building',

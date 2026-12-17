@@ -1,12 +1,20 @@
-import { lazy, Suspense, useState, useEffect, useCallback } from 'react';
+import { lazy, Suspense, useState, useEffect, useCallback, useMemo } from 'react';
 import type { CameraPreset } from './scene/cameras';
+import { getISTMinutes } from './scene/colors';
 import type { OpenRouterCatalogModel } from './engine/openrouter';
-import { loadFallbackCatalog } from './engine/openrouter';
+import { loadFallbackCatalog, loadOpenRouterCatalog } from './engine/openrouter';
 import { freshnessBadge } from './engine/cache';
 import type { FreshnessBadge } from './engine/cache';
 import { detectConflicts } from './engine/collisions';
 import type { Collision } from './engine/collisions';
 import type { TrainSchedule } from './engine/trainScheduler';
+import {
+  estimateInfraCost,
+  SAMPLE_AWS_INPUTS,
+  SAMPLE_CLOUDFLARE_INPUTS,
+  type AwsInputs,
+  type CloudflareInputs,
+} from './engine/infraCosts';
 import type { PickResult } from './scene/raycaster';
 import type { CityHUDProps } from './scene/CityHUD';
 import type { StaggerEdit } from './scene/ConflictList';
@@ -16,52 +24,160 @@ import type { CityHallData } from './scene/CityHall';
 const CityScene = lazy(() => import('./scene/CityScene'));
 const CityHUD = lazy(() => import('./scene/CityHUD'));
 
-function getISTMinutes(): number {
-  const now = new Date();
-  const utcMs = now.getTime() + now.getTimezoneOffset() * 60_000;
-  const ist = new Date(utcMs + 5.5 * 3_600_000);
-  return ist.getHours() * 60 + ist.getMinutes();
-}
-
-/** Sample schedules — in production these come from Saeyon API via snapshot */
+/** Default Saeyon schedules — replaced automatically if /api/snapshot returns live schedules. */
 const SAMPLE_SCHEDULES: TrainSchedule[] = [
-  { id: 'sched-gmail', name: 'Gmail Digest', station: 'Gmail Depot', skyscraper: 'anthropic/claude-3-5-haiku', provider: 'anthropic', cadence: 'Daily 08:00' },
-  { id: 'sched-cal', name: 'Calendar Sync', station: 'Calendar Central', skyscraper: 'anthropic/claude-3-5-haiku', provider: 'anthropic', cadence: 'Daily 08:10' },
-  { id: 'sched-news', name: 'News Summary', station: 'News Yard', skyscraper: 'google/gemini-flash-1.5', provider: 'google', cadence: 'Daily 09:00' },
-  { id: 'sched-reddit', name: 'Reddit Digest', station: 'News Yard', skyscraper: 'google/gemini-flash-1.5', provider: 'google', cadence: 'Daily 09:05' },
+  { id: 'sched-gmail', name: 'Gmail Digest', station: 'Gmail Depot', skyscraper: 'anthropic/claude-3.5-haiku', provider: 'anthropic', cadence: 'Daily 08:00' },
+  { id: 'sched-cal', name: 'Calendar Sync', station: 'Calendar Central', skyscraper: 'anthropic/claude-3.5-haiku', provider: 'anthropic', cadence: 'Daily 08:10' },
+  { id: 'sched-news', name: 'News Summary', station: 'News Yard', skyscraper: 'google/gemini-2.0-flash-001', provider: 'google', cadence: 'Daily 09:00' },
+  { id: 'sched-reddit', name: 'Reddit Digest', station: 'News Yard', skyscraper: 'google/gemini-2.0-flash-001', provider: 'google', cadence: 'Daily 09:05' },
   { id: 'sched-career', name: 'Career Check', station: 'Career Hub', skyscraper: 'openai/gpt-4o-mini', provider: 'openai', cadence: 'Mondays 10:00' },
 ];
 
+interface SnapshotPayload {
+  ok?: boolean;
+  cachedAt?: number;
+  snapshot?: {
+    cachedAt?: number;
+    openrouter?: { source?: 'live' | 'fallback'; models?: OpenRouterCatalogModel[] };
+    saeyon?: {
+      source?: 'live' | 'demo';
+      schedules?: Array<{ id?: string; name?: string; cadence?: string; station?: string; skyscraper?: string; provider?: string }>;
+      budget?: { spendUsd?: number | null };
+    };
+    cloudflare?: {
+      inputs?: CloudflareInputs;
+      estimate?: { monthlyUsd?: number };
+    };
+    aws?: {
+      inputs?: AwsInputs;
+      estimate?: { monthlyUsd?: number };
+    };
+  };
+}
+
+function normalizeSchedules(
+  raw: Array<{ id?: string; name?: string; cadence?: string; station?: string; skyscraper?: string; provider?: string }> | undefined,
+): TrainSchedule[] {
+  if (!Array.isArray(raw) || raw.length === 0) return SAMPLE_SCHEDULES;
+  const parsed = raw
+    .filter((s) => s && typeof s.id === 'string' && typeof s.cadence === 'string')
+    .map((s) => ({
+      id: s.id!,
+      name: s.name ?? s.id!,
+      station: s.station ?? s.name ?? 'OpenRouter Hub',
+      skyscraper: s.skyscraper ?? 'anthropic/claude-sonnet-4',
+      provider: s.provider ?? 'anthropic',
+      cadence: s.cadence!,
+    }));
+  return parsed.length > 0 ? parsed : SAMPLE_SCHEDULES;
+}
+
+function countAwsTasks(inputs: AwsInputs): number {
+  return (inputs.ecs ?? []).reduce(
+    (sum, c) => sum + c.services.reduce((s, svc) => s + Math.max(0, svc.desiredCount), 0),
+    0,
+  );
+}
+
 export default function App() {
+  const defaultInfra = useMemo(
+    () => estimateInfraCost(SAMPLE_CLOUDFLARE_INPUTS, SAMPLE_AWS_INPUTS),
+    [],
+  );
+
   const [preset, setPreset] = useState<CameraPreset>('overview');
-  const [models, setModels] = useState<OpenRouterCatalogModel[]>([]);
-  const [badge, setBadge] = useState<FreshnessBadge>({ kind: 'demo', label: 'Demo Fallback', ageSeconds: null, stale: true });
+  const [models, setModels] = useState<OpenRouterCatalogModel[]>(() => loadFallbackCatalog().models);
+  const [badge, setBadge] = useState<FreshnessBadge>(() => freshnessBadge(null));
   const [refreshing, setRefreshing] = useState(false);
   const [pickInfo, setPickInfo] = useState<PickResult | null>(null);
-  const [collisions, setCollisions] = useState<Collision[]>([]);
+  const [schedules, setSchedules] = useState<TrainSchedule[]>(SAMPLE_SCHEDULES);
+  const [collisions, setCollisions] = useState<Collision[]>(() => detectConflicts(SAMPLE_SCHEDULES));
   const [applying, setApplying] = useState(false);
   const [applyError, setApplyError] = useState<string | null>(null);
 
-  const [scrubberState, setScrubberState] = useState<ScrubberState>({
+  const [saeyonSpendUsd, setSaeyonSpendUsd] = useState<number | null>(12.4);
+  const [cfInputs, setCfInputs] = useState<CloudflareInputs>(SAMPLE_CLOUDFLARE_INPUTS);
+  const [cfCostUsd, setCfCostUsd] = useState<number | null>(defaultInfra.cloudflare.monthlyUsd);
+  const [awsInputs, setAwsInputs] = useState<AwsInputs>(SAMPLE_AWS_INPUTS);
+  const [awsCostUsd, setAwsCostUsd] = useState<number | null>(defaultInfra.aws.monthlyUsd);
+
+  const [scrubberState, setScrubberState] = useState<ScrubberState>(() => ({
     clockMinutes: getISTMinutes(),
     playing: true,
     speedMultiplier: 1,
     weekday: new Date().getDay(),
-  });
+  }));
 
-  useEffect(() => {
-    const catalog = loadFallbackCatalog();
-    setModels(catalog.models);
-    setBadge(freshnessBadge(null));
+  const loadData = useCallback(async (force = false) => {
+    setRefreshing(true);
+    try {
+      // 1. Try Cloudflare Pages Functions /api/snapshot first
+      try {
+        const endpoint = force ? '/api/snapshot?force=1' : '/api/snapshot';
+        const res = await fetch(endpoint, { headers: { accept: 'application/json' } });
+        if (res.ok) {
+          const ct = res.headers.get('content-type') ?? '';
+          if (ct.includes('application/json')) {
+            const payload = (await res.json()) as SnapshotPayload;
+            const snap = payload.snapshot;
+            if (payload.ok && snap?.openrouter?.models?.length) {
+              setModels(snap.openrouter.models);
+              const cachedAtSec = snap.cachedAt ?? payload.cachedAt ?? Math.floor(Date.now() / 1000);
+              setBadge(
+                freshnessBadge(
+                  snap.openrouter.source === 'live'
+                    ? { source: 'live', fetchedAt: cachedAtSec * 1000 }
+                    : null,
+                ),
+              );
+
+              const nextSchedules = normalizeSchedules(snap.saeyon?.schedules);
+              setSchedules(nextSchedules);
+              setCollisions(detectConflicts(nextSchedules));
+
+              if (snap.saeyon?.budget?.spendUsd != null) {
+                setSaeyonSpendUsd(snap.saeyon.budget.spendUsd);
+              }
+              if (snap.cloudflare?.inputs) setCfInputs(snap.cloudflare.inputs);
+              if (snap.cloudflare?.estimate?.monthlyUsd != null) setCfCostUsd(snap.cloudflare.estimate.monthlyUsd);
+              if (snap.aws?.inputs) setAwsInputs(snap.aws.inputs);
+              if (snap.aws?.estimate?.monthlyUsd != null) setAwsCostUsd(snap.aws.estimate.monthlyUsd);
+              return;
+            }
+          }
+        }
+      } catch {
+        // Static preview or offline: fall through to public OpenRouter fetch + local estimators
+      }
+
+      try {
+        const catalog = await loadOpenRouterCatalog({ force });
+        setModels(catalog.models);
+        setBadge(
+          catalog.source === 'live'
+            ? freshnessBadge({ source: 'live', fetchedAt: catalog.fetchedAt })
+            : freshnessBadge(null),
+        );
+      } catch {
+        const fallback = loadFallbackCatalog();
+        setModels(fallback.models);
+        setBadge(freshnessBadge(null));
+      }
+    } finally {
+      setRefreshing(false);
+    }
   }, []);
 
-  // Compute collisions from sample schedules
   useEffect(() => {
-    setCollisions(detectConflicts(SAMPLE_SCHEDULES));
-  }, []);
+    void loadData(false);
+  }, [loadData]);
 
-  // Keyboard shortcuts
+  // Camera keyboard shortcuts (ignores modifier combos & input fields)
   const handleKeyDown = useCallback((e: KeyboardEvent) => {
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    const tag = (e.target as HTMLElement | null)?.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+
     const camMap: Record<string, CameraPreset> = {
       r: 'overview', R: 'overview',
       s: 'street-fly', S: 'street-fly',
@@ -77,15 +193,9 @@ export default function App() {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [handleKeyDown]);
 
-  const handleForceRefresh = useCallback(async () => {
-    setRefreshing(true);
-    // Re-load fallback (live fetch would go here when API is wired)
-    await new Promise((r) => setTimeout(r, 600));
-    const catalog = loadFallbackCatalog();
-    setModels(catalog.models);
-    setBadge(freshnessBadge(null));
-    setRefreshing(false);
-  }, []);
+  const handleForceRefresh = useCallback(() => {
+    void loadData(true);
+  }, [loadData]);
 
   const handleApplyToSaeyon = useCallback(async (edits: StaggerEdit[]) => {
     setApplying(true);
@@ -106,11 +216,22 @@ export default function App() {
 
   const cityHallData: CityHallData = {
     modelsTotal: models.length,
-    saeyonSpendUsd: null,
-    cfResources: { zones: 1, workers: 2, pages: 1, d1: 1, r2: 1 },
-    cfCostUsd: 0,
-    awsResources: { ecsTasks: 2, rdsInstances: 1, s3Buckets: 3, ec2Instances: 1 },
-    awsCostUsd: null,
+    saeyonSpendUsd,
+    cfResources: {
+      zones: cfInputs.zones?.length ?? 0,
+      workers: cfInputs.workers?.length ?? 0,
+      pages: cfInputs.pages?.length ?? 0,
+      d1: cfInputs.d1?.length ?? 0,
+      r2: cfInputs.r2?.length ?? 0,
+    },
+    cfCostUsd,
+    awsResources: {
+      ecsTasks: countAwsTasks(awsInputs),
+      rdsInstances: awsInputs.rds?.length ?? 0,
+      s3Buckets: awsInputs.s3?.length ?? 0,
+      ec2Instances: awsInputs.ec2?.length ?? 0,
+    },
+    awsCostUsd,
     collisionCount: collisions.length,
     badge,
   };
@@ -127,7 +248,7 @@ export default function App() {
     models,
     cityHallData,
     collisions,
-    schedules: SAMPLE_SCHEDULES,
+    schedules,
     scrubberState,
     onScrubberChange: setScrubberState,
     onApplyToSaeyon: handleApplyToSaeyon,
@@ -136,9 +257,9 @@ export default function App() {
   };
 
   return (
-    <main className="relative w-full h-full bg-black overflow-hidden">
+    <main className="relative w-full h-full bg-[#060b19] overflow-hidden select-none">
       <Suspense fallback={
-        <div className="flex h-full w-full items-center justify-center text-neutral-500 text-sm">
+        <div className="flex h-full w-full items-center justify-center text-slate-400 text-sm font-mono">
           Loading Modelopolis…
         </div>
       }>

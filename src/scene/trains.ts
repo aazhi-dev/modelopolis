@@ -1,9 +1,9 @@
 /**
- * Animated train meshes + elevated rail tracks.
- * Trains follow deterministic spline paths derived from trainScheduler rail segments.
+ * Animated futuristic monorail trains + elevated viaduct rail tracks + Data Station hubs.
  */
 import * as THREE from 'three';
 import type { BuildingDef } from '../engine/cityLayout';
+import { createFloatingLabel } from './buildings';
 
 export interface TrainDef {
   id: string;
@@ -22,29 +22,33 @@ export interface TrainScene {
   beaconGroup: THREE.Group;
   update: (deltaSeconds: number, clockMinutes: number) => void;
   getTrainMeshes: () => THREE.Mesh[];
+  getTrainDefs: () => TrainDef[];
 }
 
 const RAIL_ELEVATION = 15;
-const TRAIN_COLORS = [0x4fc3f7, 0xf06292, 0xa5d6a7, 0xffb74d, 0xce93d8, 0x80cbc4];
+const TRAIN_COLORS = [0x38bdf8, 0xf472b6, 0x34d399, 0xfbbf24, 0xc084fc, 0x22d3ee];
 
-/** Stations from spec */
-const STATIONS: Record<string, [number, number, number]> = {
-  'gmail-depot':       [-100, RAIL_ELEVATION,  200],
-  'calendar-central':  [   0, RAIL_ELEVATION,  220],
-  'news-reddit-yard':  [ 100, RAIL_ELEVATION,  200],
-  'openrouter-exchange':[  0, RAIL_ELEVATION,    0],
-  'career-hub':        [-120, RAIL_ELEVATION, -50],
-  'auto-improve-yard': [ 120, RAIL_ELEVATION, -50],
-  'ntfy-tower':        [   0, RAIL_ELEVATION, -200],
+/** Data Stations from Modelopolis spec */
+export const STATIONS: Record<string, { pos: [number, number, number]; label: string; color: string }> = {
+  'gmail-depot':         { pos: [-110, RAIL_ELEVATION,  210], label: 'Gmail Depot',       color: '#38bdf8' },
+  'calendar-central':    { pos: [   0, RAIL_ELEVATION,  230], label: 'Calendar Central',  color: '#34d399' },
+  'news-reddit-yard':    { pos: [ 110, RAIL_ELEVATION,  210], label: 'News Yard',         color: '#fbbf24' },
+  'openrouter-exchange': { pos: [   0, RAIL_ELEVATION,    0], label: 'OpenRouter Hub',    color: '#c084fc' },
+  'career-hub':          { pos: [-120, RAIL_ELEVATION,  -55], label: 'Career Hub',        color: '#f472b6' },
+  'auto-improve-yard':   { pos: [ 120, RAIL_ELEVATION,  -55], label: 'Auto-Improve Yard', color: '#22d3ee' },
+  'ntfy-tower':          { pos: [   0, RAIL_ELEVATION, -210], label: 'ntfy Tower',        color: '#fb923c' },
 };
 
-function buildRailForBuilding(building: BuildingDef): [number, number, number][] {
-  const stationName = 'openrouter-exchange';
-  const start = STATIONS['gmail-depot'];
-  const exchange = STATIONS[stationName];
+const STATION_KEYS = Object.keys(STATIONS);
+
+function buildRailForBuilding(building: BuildingDef, index: number): [number, number, number][] {
+  const originKey = STATION_KEYS[index % 3]; // rotate origin across Gmail / Calendar / News
+  const destKey = index % 2 === 0 ? 'ntfy-tower' : index % 3 === 1 ? 'career-hub' : 'auto-improve-yard';
+  const start = STATIONS[originKey].pos;
+  const exchange = STATIONS['openrouter-exchange'].pos;
   const target: [number, number, number] = [building.x, RAIL_ELEVATION, building.z];
-  const ntfy = STATIONS['ntfy-tower'];
-  return [start, exchange, target, ntfy];
+  const end = STATIONS[destKey].pos;
+  return [start, exchange, target, end];
 }
 
 function interpolateRail(
@@ -65,38 +69,100 @@ function interpolateRail(
   );
 }
 
-/** Create visible rail track lines for each unique rail path */
+/** Create glowing elevated viaduct railbeams for each unique rail path */
 export function createRailTracks(trains: TrainDef[]): THREE.Group {
   const group = new THREE.Group();
   group.name = 'railTracks';
 
-  // Deduplicate rail paths by their first building target
   const seen = new Set<string>();
+  const beamMat = new THREE.MeshStandardMaterial({
+    color: 0x38bdf8,
+    emissive: 0x0ea5e9,
+    emissiveIntensity: 0.45,
+    transparent: true,
+    opacity: 0.65,
+  });
+
   for (const t of trains) {
     const key = t.rail.map((p) => p.join(',')).join('|');
     if (seen.has(key)) continue;
     seen.add(key);
 
-    const points = t.rail.map((p) => new THREE.Vector3(p[0], p[1], p[2]));
-    const geo = new THREE.BufferGeometry().setFromPoints(points);
-    const mat = new THREE.LineBasicMaterial({ color: 0x546e7a, linewidth: 2 });
-    const line = new THREE.Line(geo, mat);
-    group.add(line);
+    for (let i = 0; i < t.rail.length - 1; i++) {
+      const a = new THREE.Vector3(...t.rail[i]);
+      const b = new THREE.Vector3(...t.rail[i + 1]);
+      const dir = new THREE.Vector3().subVectors(b, a);
+      const len = dir.length();
+      if (len < 0.2) continue;
+
+      const geo = new THREE.CylinderGeometry(0.22, 0.22, len, 6);
+      const beam = new THREE.Mesh(geo, beamMat);
+      beam.position.addVectors(a, b).multiplyScalar(0.5);
+      beam.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize());
+      group.add(beam);
+    }
   }
 
   return group;
 }
 
-/** Create train mesh objects */
+/** Create luminous Data Station viaduct hubs & signage */
+export function createStationHubs(): THREE.Group {
+  const group = new THREE.Group();
+  group.name = 'stationHubs';
+
+  for (const [id, st] of Object.entries(STATIONS)) {
+    const [x, y, z] = st.pos;
+    const hexColor = Number.parseInt(st.color.slice(1), 16);
+
+    // Pylon column down to ground
+    const pylon = new THREE.Mesh(
+      new THREE.CylinderGeometry(1.1, 1.8, y, 8),
+      new THREE.MeshStandardMaterial({ color: 0x1e293b, emissive: hexColor, emissiveIntensity: 0.22 }),
+    );
+    pylon.position.set(x, y / 2, z);
+    group.add(pylon);
+
+    // Glowing station deck ring
+    const deck = new THREE.Mesh(
+      new THREE.CylinderGeometry(5.5, 5.5, 1.2, 16),
+      new THREE.MeshStandardMaterial({ color: 0x0f172a, emissive: hexColor, emissiveIntensity: 0.7 }),
+    );
+    deck.position.set(x, y - 0.6, z);
+    deck.userData = { stationId: id, label: st.label };
+    group.add(deck);
+
+    const sprite = createFloatingLabel(st.label, st.color, 0.65);
+    if (sprite) {
+      sprite.position.set(x, y + 7.5, z);
+      group.add(sprite);
+    }
+  }
+
+  return group;
+}
+
+/** Create sleek futuristic monorail coach mesh */
 function createTrainMesh(color: number): THREE.Mesh {
-  const geo = new THREE.BoxGeometry(3, 1.5, 6);
+  const geo = new THREE.BoxGeometry(3.2, 1.8, 7.5);
   const mat = new THREE.MeshStandardMaterial({
     color,
     emissive: color,
-    emissiveIntensity: 0.3,
+    emissiveIntensity: 0.75,
+    roughness: 0.25,
+    metalness: 0.4,
   });
   const mesh = new THREE.Mesh(geo, mat);
   mesh.castShadow = true;
+
+  // Bright nose headlamp strip
+  const nose = new THREE.Mesh(
+    new THREE.BoxGeometry(2.8, 0.6, 0.8),
+    new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xffffff, emissiveIntensity: 1.4 }),
+  );
+  nose.position.set(0, 0.1, 3.85);
+  mesh.add(nose);
+
   return mesh;
 }
 
@@ -114,23 +180,23 @@ export function createTrainScene(
   const beaconGroup = new THREE.Group();
   beaconGroup.name = 'trainBeacons';
 
-  // Pick a sample of buildings to route trains through
-  const targetBuildings = buildings.filter((_, i) => i % Math.max(1, Math.floor(buildings.length / trainCount)) === 0).slice(0, trainCount);
+  const step = Math.max(1, Math.floor(buildings.length / trainCount));
+  const targetBuildings = buildings.filter((_, i) => i % step === 0).slice(0, trainCount);
 
   const trains: Array<{ def: TrainDef; mesh: THREE.Mesh }> = [];
 
   for (let i = 0; i < targetBuildings.length; i++) {
     const b = targetBuildings[i];
     const color = TRAIN_COLORS[i % TRAIN_COLORS.length];
-    const rail = buildRailForBuilding(b);
+    const rail = buildRailForBuilding(b, i);
     const def: TrainDef = {
       id: `train-${i}`,
       scheduleId: b.id,
-      name: b.label,
+      name: `${b.label} Express`,
       color,
       rail,
-      progress: (i / targetBuildings.length),
-      speed: 0.04 + Math.random() * 0.02,
+      progress: i / Math.max(1, targetBuildings.length),
+      speed: 0.04 + (i % 3) * 0.015,
     };
     const mesh = createTrainMesh(color);
     mesh.userData = { trainId: def.id, label: def.name, buildingId: b.id };
@@ -139,16 +205,15 @@ export function createTrainScene(
   }
 
   const trainMeshes = trains.map((t) => t.mesh);
+  const trainDefs = trains.map((t) => t.def);
 
   function update(_deltaSeconds: number, clockMinutes: number) {
     const baseProgress = clockToProgress(clockMinutes);
     for (const { def, mesh } of trains) {
-      // Each train offset from base clock
-      const t = (baseProgress + def.progress * 0.1) % 1;
+      const t = (baseProgress + def.progress) % 1;
       const pos = interpolateRail(def.rail, t);
       mesh.position.copy(pos);
 
-      // Orient along rail direction
       const tNext = Math.min(t + 0.01, 0.9999);
       const posNext = interpolateRail(def.rail, tNext);
       const dir = new THREE.Vector3().subVectors(posNext, pos);
@@ -158,7 +223,13 @@ export function createTrainScene(
     }
   }
 
-  return { group, beaconGroup, update, getTrainMeshes: () => trainMeshes };
+  return {
+    group,
+    beaconGroup,
+    update,
+    getTrainMeshes: () => trainMeshes,
+    getTrainDefs: () => trainDefs,
+  };
 }
 
 /** Pulsing collision beacon spheres at conflict locations */
@@ -178,25 +249,25 @@ export function createCollisionBeacons(beacons: BeaconDef[]): {
   const meshes: THREE.Mesh[] = [];
 
   const redMat = new THREE.MeshStandardMaterial({
-    color: 0xff1744,
-    emissive: 0xff1744,
-    emissiveIntensity: 1.0,
+    color: 0xf43f5e,
+    emissive: 0xf43f5e,
+    emissiveIntensity: 1.1,
     transparent: true,
-    opacity: 0.9,
+    opacity: 0.95,
   });
   const amberMat = new THREE.MeshStandardMaterial({
-    color: 0xffab00,
-    emissive: 0xffab00,
+    color: 0xf59e0b,
+    emissive: 0xf59e0b,
     emissiveIntensity: 1.0,
     transparent: true,
-    opacity: 0.9,
+    opacity: 0.95,
   });
 
   for (const b of beacons) {
-    const geo = new THREE.SphereGeometry(1.5, 8, 6);
+    const geo = new THREE.SphereGeometry(2.1, 12, 10);
     const mat = b.kind === 'red' ? redMat.clone() : amberMat.clone();
     const mesh = new THREE.Mesh(geo, mat);
-    mesh.position.set(b.x, RAIL_ELEVATION + 5, b.z);
+    mesh.position.set(b.x, RAIL_ELEVATION + 5.5, b.z);
     mesh.userData = { beaconId: b.id, kind: b.kind };
     group.add(mesh);
     meshes.push(mesh);
@@ -205,11 +276,10 @@ export function createCollisionBeacons(beacons: BeaconDef[]): {
   function update(time: number) {
     for (const m of meshes) {
       const mat = m.material as THREE.MeshStandardMaterial;
-      // Pulsing: 2Hz for red, 1Hz for amber
       const freq = m.userData.kind === 'red' ? 2 : 1;
-      const pulse = 0.4 + 0.6 * Math.abs(Math.sin(time * Math.PI * freq));
+      const pulse = 0.5 + 0.7 * Math.abs(Math.sin(time * Math.PI * freq));
       mat.emissiveIntensity = pulse;
-      mat.opacity = 0.5 + 0.5 * pulse;
+      mat.opacity = 0.55 + 0.45 * Math.min(1, pulse);
     }
   }
 
