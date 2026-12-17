@@ -1,0 +1,13 @@
+name = "modelopolis"
+pages_build_output_dir = "dist"
+compatibility_date = "2025-01-01"
+compatibility_flags = ["nodejs_compat"]
+
+[vars]
+# Secrets (SAEYON_API_TOKEN, CLOUDFLARE_API_TOKEN, AWS_*) are set via `wrangler pages secret put`.
+# Never commit secret values here.
+
+[[kv_namespaces]]
+binding = "MODELOPOLIS_CACHE"
+# id is provisioned per environment; left unset for local/dev builds.
+id = "00000000000000000000000000000000"
