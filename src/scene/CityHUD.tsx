@@ -1,6 +1,6 @@
 /**
- * Titanium HUD overlay — mutually exclusive left/right drawers (zero overlaps),
- * desktop bottom scrubber & camera presets, and collapsible 390px MobileDrawer.
+ * Read-only Titanium System HUD — top status bar, mutually exclusive left/right drawers,
+ * bottom 24h scrubber + zone cameras, and collapsible mobile dock.
  */
 import { lazy, Suspense, useState, useCallback, useEffect } from 'react';
 import type { CameraPreset } from './cameras';
@@ -9,7 +9,7 @@ import type { PickResult } from './raycaster';
 import type { OpenRouterCatalogModel } from '../engine/openrouter';
 import type { Collision } from '../engine/collisions';
 import type { TrainSchedule } from '../engine/trainScheduler';
-import type { StaggerEdit } from './ConflictList';
+import type { SystemWorldLayout } from '../engine/systemMap';
 import type { ScrubberState } from './Scrubber';
 import type { CityHallData } from './CityHall';
 
@@ -23,29 +23,26 @@ const MobileDrawer = lazy(() => import('./MobileDrawer'));
 export interface CityHUDProps {
   preset: CameraPreset;
   onPreset: (p: CameraPreset) => void;
-  buildingCount: number;
+  world: SystemWorldLayout;
+  models: OpenRouterCatalogModel[];
   badge: FreshnessBadge;
   onForceRefresh: () => void;
   refreshing: boolean;
   pickInfo: PickResult | null;
-  onClearPick: () => void;
-  models: OpenRouterCatalogModel[];
+  onSelectPick: (p: PickResult | null) => void;
   cityHallData: CityHallData;
   collisions: Collision[];
   schedules: TrainSchedule[];
   scrubberState: ScrubberState;
   onScrubberChange: (s: ScrubberState) => void;
-  onApplyToSaeyon: (edits: StaggerEdit[]) => Promise<void>;
-  applying: boolean;
-  applyError: string | null;
 }
 
 const PRESETS: { id: CameraPreset; label: string; key: string }[] = [
   { id: 'overview', label: 'Overview', key: 'R' },
-  { id: 'street-fly', label: 'Street', key: 'S' },
+  { id: 'street-fly', label: 'Citadel', key: 'S' },
   { id: 'train-cam', label: 'Train Cam', key: 'T' },
-  { id: 'cf-harbor', label: 'CF Harbor', key: 'C' },
-  { id: 'aws-district', label: 'AWS', key: 'A' },
+  { id: 'shipyards', label: 'Shipyards', key: 'W' },
+  { id: 'guilds', label: 'Guilds', key: 'G' },
 ];
 
 function BadgeChip({ badge }: { badge: FreshnessBadge }) {
@@ -67,34 +64,28 @@ const PanelFallback = () => null;
 export default function CityHUD({
   preset,
   onPreset,
-  buildingCount,
+  world,
+  models,
   badge,
   onForceRefresh,
   refreshing,
   pickInfo,
-  onClearPick,
-  models,
+  onSelectPick,
   cityHallData,
   collisions,
   schedules,
   scrubberState,
   onScrubberChange,
-  onApplyToSaeyon,
-  applying,
-  applyError,
 }: CityHUDProps) {
-  // Left slot holds at most one of 'hall' | 'legend' (prevents panel overlaps!)
   const [leftPanel, setLeftPanel] = useState<'hall' | 'legend' | null>(null);
-  const [conflictOpen, setConflictOpen] = useState(false);
-  const [staggerEdits, setStaggerEdits] = useState<StaggerEdit[]>([]);
+  const [radarOpen, setRadarOpen] = useState(false);
 
   const cityHallOpen = leftPanel === 'hall';
   const legendOpen = leftPanel === 'legend';
 
-  // Picking a 3D entity cleanly dismisses Conflict Radar on right slot
   useEffect(() => {
     if (pickInfo && pickInfo.kind !== 'none') {
-      setConflictOpen(false);
+      setRadarOpen(false);
     }
   }, [pickInfo]);
 
@@ -106,15 +97,40 @@ export default function CityHUD({
     setLeftPanel((prev) => (prev === 'legend' ? null : 'legend'));
   }, []);
 
-  const toggleConflicts = useCallback(() => {
-    setConflictOpen((prev) => {
+  const toggleRadar = useCallback(() => {
+    setRadarOpen((prev) => {
       const next = !prev;
-      if (next) onClearPick();
+      if (next) onSelectPick(null);
       return next;
     });
-  }, [onClearPick]);
+  }, [onSelectPick]);
 
-  // HUD panel keyboard shortcuts [H] Hall, [L] Legend
+  const handleInspectGuild = useCallback(
+    (guildId: string) => {
+      const g = world.guilds.find((x) => x.id === guildId);
+      if (!g) return;
+      onPreset('guilds');
+      onSelectPick({ kind: 'guild', id: g.id, label: g.name, point: pickInfo?.point ?? ({} as any) });
+    },
+    [world.guilds, onPreset, onSelectPick, pickInfo?.point],
+  );
+
+  const handleFocusNode = useCallback(
+    (nodeId: string) => {
+      const n = world.nodes.find((x) => x.id === nodeId);
+      if (!n) return;
+      onSelectPick({ kind: 'system-node', id: n.id, label: n.label, point: pickInfo?.point ?? ({} as any) });
+    },
+    [world.nodes, onSelectPick, pickInfo?.point],
+  );
+
+  const handleJumpToWindow = useCallback(
+    (minute: number, weekday: number) => {
+      onScrubberChange({ ...scrubberState, clockMinutes: minute, weekday, playing: false });
+    },
+    [scrubberState, onScrubberChange],
+  );
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey) return;
@@ -124,22 +140,31 @@ export default function CityHUD({
       if (e.key === 'l' || e.key === 'L') toggleLegend();
       if (e.key === 'Escape') {
         setLeftPanel(null);
-        setConflictOpen(false);
-        onClearPick();
+        setRadarOpen(false);
+        onSelectPick(null);
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [toggleCityHall, toggleLegend, onClearPick]);
+  }, [toggleCityHall, toggleLegend, onSelectPick]);
+
+  const healthDot =
+    world.overallHealth === 'healthy'
+      ? 'bg-emerald-400 shadow-[0_0_8px_#34d399]'
+      : world.overallHealth === 'warning'
+        ? 'bg-amber-400 shadow-[0_0_8px_#fbbf24]'
+        : 'bg-rose-400 shadow-[0_0_8px_#fb7185]';
 
   return (
     <div className="absolute inset-0 pointer-events-none z-20 flex flex-col" aria-label="HUD">
       {/* ── Top bar ── */}
       <div className="flex items-center gap-2 px-3 sm:px-4 py-2 bg-[#070b14]/85 backdrop-blur-md border-b border-slate-800/80 pointer-events-auto">
         <div className="flex items-center gap-2 min-w-0">
-          <span className="w-2 h-2 rounded-full bg-cyan-400 shadow-[0_0_8px_#22d3ee] shrink-0" />
+          <span className={`w-2 h-2 rounded-full shrink-0 ${healthDot}`} />
           <span className="text-slate-100 font-semibold tracking-tight text-sm truncate">Modelopolis</span>
-          <span className="text-slate-400 text-[11px] font-mono tabular-nums shrink-0">{buildingCount} bldg</span>
+          <span className="hidden md:inline text-slate-400 text-[11px] font-mono">
+            {world.guilds.length} guilds · {models.length} models
+          </span>
         </div>
 
         <div className="ml-auto sm:ml-2 flex items-center gap-1.5">
@@ -147,21 +172,21 @@ export default function CityHUD({
           <button
             onClick={onForceRefresh}
             disabled={refreshing}
-            aria-label="Force refresh data"
-            title="Force Refresh Live Catalog"
+            aria-label="Force refresh telemetry"
+            title="Refresh Telemetry"
             className="text-slate-300 hover:text-white disabled:opacity-40 text-xs font-mono border border-slate-700 bg-slate-900/70 rounded px-1.5 py-0.5 transition-colors"
           >
             {refreshing ? '…' : '↻'}
           </button>
         </div>
 
-        {/* Desktop utility drawers (hidden on <sm where MobileDrawer owns them) */}
+        {/* Desktop utility drawers */}
         <div className="hidden sm:flex ml-auto items-center gap-1.5">
           <button
             onClick={toggleCityHall}
             aria-pressed={cityHallOpen}
-            aria-label="Toggle City Hall scorecard"
-            title="City Hall [H]"
+            aria-label="Toggle System Health"
+            title="System Health [H]"
             className={[
               'px-2.5 py-1 rounded text-xs font-mono border transition-colors',
               cityHallOpen
@@ -169,31 +194,29 @@ export default function CityHUD({
                 : 'bg-slate-900/70 border-slate-700 text-slate-300 hover:border-slate-500 hover:text-white',
             ].join(' ')}
           >
-            🏛 Hall
+            🏛 Health
           </button>
 
           <button
-            onClick={toggleConflicts}
-            aria-pressed={conflictOpen}
-            aria-label={`Conflict radar — ${collisions.length} conflict${collisions.length !== 1 ? 's' : ''}`}
-            title="Schedule Conflict Radar"
+            onClick={toggleRadar}
+            aria-pressed={radarOpen}
+            aria-label="Toggle Schedule Radar"
+            title="Schedules & Trains"
             className={[
               'px-2.5 py-1 rounded text-xs font-mono border transition-colors',
-              conflictOpen
-                ? 'bg-rose-500/25 border-rose-500 text-rose-200'
-                : collisions.length > 0
-                  ? 'bg-rose-950/50 border-rose-700/80 text-rose-300 hover:border-rose-500'
-                  : 'bg-slate-900/70 border-slate-700 text-slate-300 hover:border-slate-500',
+              radarOpen
+                ? 'bg-cyan-500/20 border-cyan-400 text-cyan-200'
+                : 'bg-slate-900/70 border-slate-700 text-slate-300 hover:border-slate-500 hover:text-white',
             ].join(' ')}
           >
-            ⚡ Radar{collisions.length > 0 ? ` (${collisions.length})` : ''}
+            ⚡ Trains ({schedules.length})
           </button>
 
           <button
             onClick={toggleLegend}
             aria-pressed={legendOpen}
-            aria-label="Toggle city guide legend"
-            title="City Guide [L]"
+            aria-label="Toggle System Guide"
+            title="System Guide [L]"
             className={[
               'px-2.5 py-1 rounded text-xs font-mono border transition-colors',
               legendOpen
@@ -206,23 +229,27 @@ export default function CityHUD({
         </div>
       </div>
 
-      {/* ── Panels (lazy, mutually exclusive left/right slots) ── */}
+      {/* ── Drawers (mutually exclusive left/right slots) ── */}
       <Suspense fallback={<PanelFallback />}>
         <CityHall
           open={cityHallOpen}
           onClose={() => setLeftPanel(null)}
           data={cityHallData}
+          world={world}
           onForceRefresh={onForceRefresh}
           refreshing={refreshing}
+          onFocusNode={handleFocusNode}
         />
       </Suspense>
 
       <Suspense fallback={<PanelFallback />}>
         <Inspector
           pick={pickInfo}
-          onClose={onClearPick}
+          onClose={() => onSelectPick(null)}
+          world={world}
           models={models}
           schedules={schedules}
+          onInspectGuild={handleInspectGuild}
         />
       </Suspense>
 
@@ -232,15 +259,11 @@ export default function CityHUD({
 
       <Suspense fallback={<PanelFallback />}>
         <ConflictList
-          open={conflictOpen}
-          onClose={() => setConflictOpen(false)}
+          open={radarOpen}
+          onClose={() => setRadarOpen(false)}
           collisions={collisions}
           schedules={schedules}
-          staggerEdits={staggerEdits}
-          onStaggerChange={setStaggerEdits}
-          onApplyToSaeyon={onApplyToSaeyon}
-          applying={applying}
-          applyError={applyError}
+          onJumpToWindow={handleJumpToWindow}
         />
       </Suspense>
 
@@ -271,7 +294,7 @@ export default function CityHUD({
         </div>
       </div>
 
-      {/* ── 390px mobile bottom dock (zero top-bar duplication) ── */}
+      {/* ── 390px mobile bottom dock ── */}
       <Suspense fallback={null}>
         <MobileDrawer
           preset={preset}
@@ -279,11 +302,11 @@ export default function CityHUD({
           scrubberState={scrubberState}
           onScrubberChange={onScrubberChange}
           cityHallOpen={cityHallOpen}
-          conflictOpen={conflictOpen}
+          conflictOpen={radarOpen}
           legendOpen={legendOpen}
           onToggleCityHall={toggleCityHall}
-          onToggleConflicts={toggleConflicts}
-          conflictCount={collisions.length}
+          onToggleConflicts={toggleRadar}
+          scheduleCount={schedules.length}
           onToggleLegend={toggleLegend}
         />
       </Suspense>

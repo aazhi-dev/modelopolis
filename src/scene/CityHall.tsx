@@ -1,17 +1,20 @@
 /**
- * City Hall Scorecard — H key toggles.
- * Shows models count, Saeyon spend, CF resources/cost, AWS resources/cost, collision count.
+ * System Health & Telemetry Scorecard — read-only H key toggle.
+ * Summarizes overall health, staffed Saeyon roles, infra spend, and OpenRouter talent market.
  */
 import type { FreshnessBadge } from '../engine/cache';
+import type { SystemWorldLayout, HealthStatus } from '../engine/systemMap';
 
 export interface CityHallData {
   modelsTotal: number;
+  guildsCount: number;
   saeyonSpendUsd: number | null;
   cfResources: { zones: number; workers: number; pages: number; d1: number; r2: number };
   cfCostUsd: number | null;
   awsResources: { ecsTasks: number; rdsInstances: number; s3Buckets: number; ec2Instances: number };
   awsCostUsd: number | null;
   collisionCount: number;
+  overallHealth: HealthStatus;
   badge: FreshnessBadge;
 }
 
@@ -19,8 +22,10 @@ interface Props {
   open: boolean;
   onClose: () => void;
   data: CityHallData;
+  world: SystemWorldLayout;
   onForceRefresh: () => void;
   refreshing: boolean;
+  onFocusNode?: (nodeId: string) => void;
 }
 
 function fmt(n: number | null, prefix = '$'): string {
@@ -51,78 +56,79 @@ function Row({ label, value, accent }: { label: string; value: string; accent?: 
   );
 }
 
-export default function CityHall({ open, onClose, data, onForceRefresh, refreshing }: Props) {
+export default function CityHall({ open, onClose, data, world, onForceRefresh, refreshing, onFocusNode }: Props) {
   if (!open) return null;
   const totalEst =
     (data.saeyonSpendUsd ?? 0) + (data.cfCostUsd ?? 0) + (data.awsCostUsd ?? 0);
+  const roleNodes = world.nodes.filter((n) => n.hiredAssignment);
 
   return (
     <div
-      className="absolute top-14 left-3 right-3 sm:left-4 sm:right-auto sm:w-72 z-30 bg-[#090d16]/92 backdrop-blur-md border border-slate-700/80 rounded-xl shadow-2xl pointer-events-auto max-h-[calc(100vh-13rem)] overflow-y-auto"
+      className="absolute top-14 left-3 right-3 sm:left-4 sm:right-auto sm:w-72 md:w-80 z-30 bg-[#090d16]/94 backdrop-blur-md border border-slate-700/80 rounded-xl shadow-2xl pointer-events-auto max-h-[calc(100vh-13rem)] overflow-y-auto"
       role="dialog"
-      aria-label="City Hall scorecard"
+      aria-label="System Health scorecard"
     >
-      {/* Header */}
-      <div className="flex items-center gap-2 px-4 py-2.5 border-b border-slate-800 sticky top-0 bg-[#090d16]/95 backdrop-blur-md">
-        <span className="text-slate-100 text-sm font-semibold tracking-tight flex-1">🏛 City Hall</span>
+      <div className="flex items-center gap-2 px-4 py-2.5 border-b border-slate-800 sticky top-0 bg-[#090d16]/95 backdrop-blur-md z-10">
+        <span className="text-slate-100 text-sm font-semibold tracking-tight flex-1">🏛 System Health</span>
         <BadgeChip badge={data.badge} />
         <button
           onClick={onForceRefresh}
           disabled={refreshing}
-          aria-label="Force refresh data"
-          title="Force Refresh"
+          aria-label="Force refresh telemetry"
+          title="Refresh Telemetry"
           className="ml-1 text-slate-400 hover:text-white disabled:opacity-40 text-xs font-mono border border-slate-700 rounded px-2 py-0.5 transition-colors"
         >
           {refreshing ? '…' : '↻'}
         </button>
         <button
           onClick={onClose}
-          aria-label="Close City Hall"
+          aria-label="Close System Health"
           className="ml-1 text-slate-400 hover:text-white text-sm px-1"
         >
           ✕
         </button>
       </div>
 
-      {/* Sections */}
       <div className="px-4 py-3 space-y-3.5">
         <section>
-          <div className="text-slate-500 text-[10px] font-mono uppercase tracking-widest mb-1">OpenRouter Catalog</div>
-          <Row label="Active skyscrapers" value={String(data.modelsTotal)} accent />
-          <Row label="Estimated monthly burn" value={fmt(totalEst)} accent />
-        </section>
-
-        <section>
-          <div className="text-slate-500 text-[10px] font-mono uppercase tracking-widest mb-1">Saeyon Fleet</div>
-          <Row label="Monthly AI spend" value={fmt(data.saeyonSpendUsd)} />
-        </section>
-
-        <section>
-          <div className="text-slate-500 text-[10px] font-mono uppercase tracking-widest mb-1">CF Harbor</div>
-          <Row label="Zones" value={String(data.cfResources.zones)} />
-          <Row label="Workers" value={String(data.cfResources.workers)} />
-          <Row label="Pages" value={String(data.cfResources.pages)} />
-          <Row label="D1 databases" value={String(data.cfResources.d1)} />
-          <Row label="R2 buckets" value={String(data.cfResources.r2)} />
-          <Row label="Est. monthly cost" value={fmt(data.cfCostUsd)} accent />
-        </section>
-
-        <section>
-          <div className="text-slate-500 text-[10px] font-mono uppercase tracking-widest mb-1">AWS Industrial</div>
-          <Row label="ECS tasks" value={String(data.awsResources.ecsTasks)} />
-          <Row label="RDS instances" value={String(data.awsResources.rdsInstances)} />
-          <Row label="S3 buckets" value={String(data.awsResources.s3Buckets)} />
-          <Row label="EC2 instances" value={String(data.awsResources.ec2Instances)} />
-          <Row label="Est. monthly cost" value={fmt(data.awsCostUsd)} accent />
-        </section>
-
-        <section>
-          <div className="text-slate-500 text-[10px] font-mono uppercase tracking-widest mb-1">Train Radar</div>
+          <div className="text-slate-500 text-[10px] font-mono uppercase tracking-widest mb-1">Saeyon Org & Burn</div>
           <Row
-            label="Active collisions"
-            value={data.collisionCount === 0 ? '✓ Clear' : `⚠ ${data.collisionCount}`}
-            accent={data.collisionCount > 0}
+            label="System posture"
+            value={data.overallHealth === 'healthy' ? '● Healthy' : data.overallHealth === 'warning' ? '▲ Attention' : '⚠ Alert'}
+            accent
           />
+          <Row label="Monthly AI spend" value={fmt(data.saeyonSpendUsd)} />
+          <Row label="Total cloud + AI est." value={fmt(totalEst)} accent />
+        </section>
+
+        <section>
+          <div className="text-slate-500 text-[10px] font-mono uppercase tracking-widest mb-1.5">Staffed Role Models</div>
+          <div className="space-y-1">
+            {roleNodes.map((n) => (
+              <button
+                key={n.id}
+                onClick={() => onFocusNode?.(n.id)}
+                className="w-full text-left flex items-center justify-between gap-2 rounded bg-slate-900/60 hover:bg-slate-800/70 border border-slate-800 px-2.5 py-1.5 transition-colors"
+              >
+                <span className="text-slate-300 text-[11px] truncate">{n.label.replace(' Bay', '')}</span>
+                <span className="text-emerald-300 text-[10px] font-mono truncate max-w-[135px]">
+                  {n.hiredAssignment!.primaryModelId.split('/')[1] ?? n.hiredAssignment!.primaryModelId}
+                </span>
+              </button>
+            ))}
+          </div>
+        </section>
+
+        <section>
+          <div className="text-slate-500 text-[10px] font-mono uppercase tracking-widest mb-1">Infrastructure</div>
+          <Row label="Cloudflare Harbor" value={`${data.cfResources.zones}z · ${data.cfResources.workers}w · ${data.cfResources.pages}p (${fmt(data.cfCostUsd)})`} />
+          <Row label="AWS Power Plant" value={`${data.awsResources.ecsTasks} ECS · ${data.awsResources.rdsInstances} RDS · ${data.awsResources.s3Buckets} S3 (${fmt(data.awsCostUsd)})`} />
+        </section>
+
+        <section>
+          <div className="text-slate-500 text-[10px] font-mono uppercase tracking-widest mb-1">Talent & Transit</div>
+          <Row label="OpenRouter Guilds" value={`${data.guildsCount} guilds (${data.modelsTotal} models)`} />
+          <Row label="Schedule overlaps" value={data.collisionCount === 0 ? '✓ Clear' : `${data.collisionCount} windows`} accent={data.collisionCount > 0} />
         </section>
       </div>
     </div>

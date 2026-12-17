@@ -15,23 +15,19 @@ import {
   type AwsInputs,
   type CloudflareInputs,
 } from './engine/infraCosts';
+import {
+  buildSystemWorld,
+  DEFAULT_ASSIGNMENTS,
+  DEFAULT_SYSTEM_SCHEDULES,
+  type HiredModelAssignment,
+} from './engine/systemMap';
 import type { PickResult } from './scene/raycaster';
 import type { CityHUDProps } from './scene/CityHUD';
-import type { StaggerEdit } from './scene/ConflictList';
 import type { ScrubberState } from './scene/Scrubber';
 import type { CityHallData } from './scene/CityHall';
 
-const CityScene = lazy(() => import('./scene/CityScene'));
+const SystemCityScene = lazy(() => import('./scene/SystemCityScene'));
 const CityHUD = lazy(() => import('./scene/CityHUD'));
-
-/** Default Saeyon schedules — replaced automatically if /api/snapshot returns live schedules. */
-const SAMPLE_SCHEDULES: TrainSchedule[] = [
-  { id: 'sched-gmail', name: 'Gmail Digest', station: 'Gmail Depot', skyscraper: 'anthropic/claude-3.5-haiku', provider: 'anthropic', cadence: 'Daily 08:00' },
-  { id: 'sched-cal', name: 'Calendar Sync', station: 'Calendar Central', skyscraper: 'anthropic/claude-3.5-haiku', provider: 'anthropic', cadence: 'Daily 08:10' },
-  { id: 'sched-news', name: 'News Summary', station: 'News Yard', skyscraper: 'google/gemini-2.0-flash-001', provider: 'google', cadence: 'Daily 09:00' },
-  { id: 'sched-reddit', name: 'Reddit Digest', station: 'News Yard', skyscraper: 'google/gemini-2.0-flash-001', provider: 'google', cadence: 'Daily 09:05' },
-  { id: 'sched-career', name: 'Career Check', station: 'Career Hub', skyscraper: 'openai/gpt-4o-mini', provider: 'openai', cadence: 'Mondays 10:00' },
-];
 
 interface SnapshotPayload {
   ok?: boolean;
@@ -41,6 +37,14 @@ interface SnapshotPayload {
     openrouter?: { source?: 'live' | 'fallback'; models?: OpenRouterCatalogModel[] };
     saeyon?: {
       source?: 'live' | 'demo';
+      agents?: {
+        planner?: { model?: string };
+        tiers?: {
+          routine?: { primary?: string; fallbacks?: string[] };
+          standard?: { primary?: string; fallbacks?: string[] };
+          complex?: { primary?: string; fallbacks?: string[] };
+        };
+      };
       schedules?: Array<{ id?: string; name?: string; cadence?: string; station?: string; skyscraper?: string; provider?: string }>;
       budget?: { spendUsd?: number | null };
     };
@@ -58,18 +62,48 @@ interface SnapshotPayload {
 function normalizeSchedules(
   raw: Array<{ id?: string; name?: string; cadence?: string; station?: string; skyscraper?: string; provider?: string }> | undefined,
 ): TrainSchedule[] {
-  if (!Array.isArray(raw) || raw.length === 0) return SAMPLE_SCHEDULES;
+  if (!Array.isArray(raw) || raw.length === 0) return DEFAULT_SYSTEM_SCHEDULES;
   const parsed = raw
     .filter((s) => s && typeof s.id === 'string' && typeof s.cadence === 'string')
     .map((s) => ({
       id: s.id!,
       name: s.name ?? s.id!,
-      station: s.station ?? s.name ?? 'OpenRouter Hub',
+      station: s.station ?? s.name ?? 'Saeyon Citadel',
       skyscraper: s.skyscraper ?? 'anthropic/claude-sonnet-4',
       provider: s.provider ?? 'anthropic',
       cadence: s.cadence!,
     }));
-  return parsed.length > 0 ? parsed : SAMPLE_SCHEDULES;
+  return parsed.length > 0 ? parsed : DEFAULT_SYSTEM_SCHEDULES;
+}
+
+interface SaeyonAgentsPayload {
+  planner?: { model?: string };
+  tiers?: {
+    routine?: { primary?: string; fallbacks?: string[] };
+    standard?: { primary?: string; fallbacks?: string[] };
+    complex?: { primary?: string; fallbacks?: string[] };
+  };
+}
+
+function normalizeAssignments(agents: SaeyonAgentsPayload | undefined): HiredModelAssignment[] {
+  if (!agents || typeof agents !== 'object') return DEFAULT_ASSIGNMENTS;
+  const next = DEFAULT_ASSIGNMENTS.map((d) => ({ ...d, fallbackModelIds: [...d.fallbackModelIds] }));
+  if (agents.planner?.model) {
+    const p = next.find((a) => a.tier === 'planner');
+    if (p) p.primaryModelId = agents.planner.model;
+  }
+  const mapTier = (tier: 'routine' | 'standard' | 'complex') => {
+    const src = agents.tiers?.[tier];
+    const dest = next.find((a) => a.tier === tier);
+    if (src && dest) {
+      if (src.primary) dest.primaryModelId = src.primary;
+      if (Array.isArray(src.fallbacks) && src.fallbacks.length > 0) dest.fallbackModelIds = src.fallbacks;
+    }
+  };
+  mapTier('routine');
+  mapTier('standard');
+  mapTier('complex');
+  return next;
 }
 
 function countAwsTasks(inputs: AwsInputs): number {
@@ -90,10 +124,9 @@ export default function App() {
   const [badge, setBadge] = useState<FreshnessBadge>(() => freshnessBadge(null));
   const [refreshing, setRefreshing] = useState(false);
   const [pickInfo, setPickInfo] = useState<PickResult | null>(null);
-  const [schedules, setSchedules] = useState<TrainSchedule[]>(SAMPLE_SCHEDULES);
-  const [collisions, setCollisions] = useState<Collision[]>(() => detectConflicts(SAMPLE_SCHEDULES));
-  const [applying, setApplying] = useState(false);
-  const [applyError, setApplyError] = useState<string | null>(null);
+  const [schedules, setSchedules] = useState<TrainSchedule[]>(DEFAULT_SYSTEM_SCHEDULES);
+  const [assignments, setAssignments] = useState<HiredModelAssignment[]>(DEFAULT_ASSIGNMENTS);
+  const [collisions, setCollisions] = useState<Collision[]>(() => detectConflicts(DEFAULT_SYSTEM_SCHEDULES));
 
   const [saeyonSpendUsd, setSaeyonSpendUsd] = useState<number | null>(12.4);
   const [cfInputs, setCfInputs] = useState<CloudflareInputs>(SAMPLE_CLOUDFLARE_INPUTS);
@@ -111,7 +144,6 @@ export default function App() {
   const loadData = useCallback(async (force = false) => {
     setRefreshing(true);
     try {
-      // 1. Try Cloudflare Pages Functions /api/snapshot first
       try {
         const endpoint = force ? '/api/snapshot?force=1' : '/api/snapshot';
         const res = await fetch(endpoint, { headers: { accept: 'application/json' } });
@@ -134,6 +166,7 @@ export default function App() {
               const nextSchedules = normalizeSchedules(snap.saeyon?.schedules);
               setSchedules(nextSchedules);
               setCollisions(detectConflicts(nextSchedules));
+              setAssignments(normalizeAssignments(snap.saeyon?.agents));
 
               if (snap.saeyon?.budget?.spendUsd != null) {
                 setSaeyonSpendUsd(snap.saeyon.budget.spendUsd);
@@ -147,7 +180,7 @@ export default function App() {
           }
         }
       } catch {
-        // Static preview or offline: fall through to public OpenRouter fetch + local estimators
+        // Static preview or offline fallback below
       }
 
       try {
@@ -172,7 +205,7 @@ export default function App() {
     void loadData(false);
   }, [loadData]);
 
-  // Camera keyboard shortcuts (ignores modifier combos & input fields)
+  // Camera keyboard shortcuts
   const handleKeyDown = useCallback((e: KeyboardEvent) => {
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     const tag = (e.target as HTMLElement | null)?.tagName;
@@ -182,6 +215,8 @@ export default function App() {
       r: 'overview', R: 'overview',
       s: 'street-fly', S: 'street-fly',
       t: 'train-cam', T: 'train-cam',
+      w: 'shipyards', W: 'shipyards',
+      g: 'guilds', G: 'guilds',
       c: 'cf-harbor', C: 'cf-harbor',
       a: 'aws-district', A: 'aws-district',
     };
@@ -197,25 +232,23 @@ export default function App() {
     void loadData(true);
   }, [loadData]);
 
-  const handleApplyToSaeyon = useCallback(async (edits: StaggerEdit[]) => {
-    setApplying(true);
-    setApplyError(null);
-    try {
-      const res = await fetch('/api/saeyon-schedule', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ edits }),
-      });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    } catch (err) {
-      setApplyError(err instanceof Error ? err.message : 'Request failed');
-    } finally {
-      setApplying(false);
-    }
-  }, []);
+  const world = useMemo(
+    () =>
+      buildSystemWorld({
+        models,
+        schedules,
+        assignments,
+        saeyonSpendUsd,
+        cfCostUsd,
+        awsCostUsd,
+        conflictCount: collisions.length,
+      }),
+    [models, schedules, assignments, saeyonSpendUsd, cfCostUsd, awsCostUsd, collisions.length],
+  );
 
   const cityHallData: CityHallData = {
     modelsTotal: models.length,
+    guildsCount: world.guilds.length,
     saeyonSpendUsd,
     cfResources: {
       zones: cfInputs.zones?.length ?? 0,
@@ -233,41 +266,40 @@ export default function App() {
     },
     awsCostUsd,
     collisionCount: collisions.length,
+    overallHealth: world.overallHealth,
     badge,
   };
 
   const hudProps: CityHUDProps = {
     preset,
     onPreset: setPreset,
-    buildingCount: models.length,
+    world,
+    models,
     badge,
     onForceRefresh: handleForceRefresh,
     refreshing,
     pickInfo,
-    onClearPick: () => setPickInfo(null),
-    models,
+    onSelectPick: setPickInfo,
     cityHallData,
     collisions,
     schedules,
     scrubberState,
     onScrubberChange: setScrubberState,
-    onApplyToSaeyon: handleApplyToSaeyon,
-    applying,
-    applyError,
   };
 
   return (
-    <main className="relative w-full h-full bg-[#060b19] overflow-hidden select-none">
+    <main className="relative w-full h-full bg-[#060a14] overflow-hidden select-none">
       <Suspense fallback={
         <div className="flex h-full w-full items-center justify-center text-slate-400 text-sm font-mono">
           Loading Modelopolis…
         </div>
       }>
         {models.length > 0 && (
-          <CityScene
-            models={models}
+          <SystemCityScene
+            world={world}
             cameraPreset={preset}
             clockMinutes={Math.floor(scrubberState.clockMinutes)}
+            playing={scrubberState.playing}
             onPick={setPickInfo}
           />
         )}

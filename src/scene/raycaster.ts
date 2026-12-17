@@ -1,17 +1,16 @@
 /**
- * Raycast picking for instanced buildings, roof props, trains, and infra districts.
+ * Raycast picking for System Citadel nodes, Provider Guild towers, articulated trains, and infra.
  */
 import * as THREE from 'three';
 import type { BuildingDef } from '../engine/cityLayout';
 
 export interface PickResult {
-  kind: 'building' | 'train' | 'cf' | 'aws' | 'none';
+  kind: 'system-node' | 'guild' | 'train' | 'building' | 'cf' | 'aws' | 'none';
   id: string;
   label: string;
   point: THREE.Vector3;
-  /** modelId for building picks — used by Inspector for data lookup */
   modelId?: string;
-  /** raw model data attached by scene after pick, if available */
+  scheduleId?: string;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   model?: any;
 }
@@ -23,7 +22,16 @@ function resolveUserData(object: THREE.Object3D | null): Record<string, unknown>
   let curr: THREE.Object3D | null = object;
   while (curr) {
     const ud = curr.userData as Record<string, unknown> | undefined;
-    if (ud && (ud.buildingId || ud.instanceIndex !== undefined || ud.trainId || ud.cfKind || ud.awsKind)) {
+    if (
+      ud &&
+      (ud.nodeId ||
+        ud.guildId ||
+        ud.trainId ||
+        ud.buildingId ||
+        ud.instanceIndex !== undefined ||
+        ud.cfKind ||
+        ud.awsKind)
+    ) {
       return ud;
     }
     curr = curr.parent;
@@ -49,7 +57,6 @@ export function pickScene(
   const intersects = _raycaster.intersectObjects(pickTargets, true);
 
   for (const hit of intersects) {
-    // Handle InstancedMesh skyscraper hits via instanceId
     if (hit.instanceId !== undefined && buildings && buildings[hit.instanceId]) {
       const b = buildings[hit.instanceId];
       return {
@@ -62,6 +69,31 @@ export function pickScene(
     }
 
     const ud = resolveUserData(hit.object);
+    if (ud.guildId) {
+      return {
+        kind: 'guild',
+        id: String(ud.guildId),
+        label: String(ud.label ?? ud.guildId),
+        point: hit.point,
+      };
+    }
+    if (ud.nodeId) {
+      return {
+        kind: 'system-node',
+        id: String(ud.nodeId),
+        label: String(ud.label ?? ud.nodeId),
+        point: hit.point,
+      };
+    }
+    if (ud.trainId) {
+      return {
+        kind: 'train',
+        id: String(ud.trainId),
+        scheduleId: ud.scheduleId ? String(ud.scheduleId) : undefined,
+        label: String(ud.label ?? ud.trainId),
+        point: hit.point,
+      };
+    }
     if (ud.buildingId || ud.instanceIndex !== undefined) {
       return {
         kind: 'building',
@@ -69,14 +101,6 @@ export function pickScene(
         label: String(ud.label ?? ud.buildingId ?? ''),
         point: hit.point,
         modelId: ud.modelId ? String(ud.modelId) : undefined,
-      };
-    }
-    if (ud.trainId) {
-      return {
-        kind: 'train',
-        id: String(ud.trainId),
-        label: String(ud.label ?? ud.trainId),
-        point: hit.point,
       };
     }
     if (ud.cfKind) {
@@ -100,7 +124,6 @@ export function pickScene(
   return { kind: 'none', id: '', label: '', point: new THREE.Vector3() };
 }
 
-/** Highlight an InstancedMesh instance by setting its color */
 export function highlightInstance(
   mesh: THREE.InstancedMesh,
   instanceIndex: number,
