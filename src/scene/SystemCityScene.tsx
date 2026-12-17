@@ -1,45 +1,77 @@
 /**
- * SystemCityScene — Three.js V2 canvas rendering Saeyon Operations HQ,
- * Integration Docks, Repo Shipyards, Utility Grid, Provider Guilds, and articulated trains.
+ * SystemCityScene V4 — RoomEnvironment PBR + Calibrated UnrealBloomPass +
+ * Precision Parallel Worker Tracks + Warehouse Racks + deck.gl TripsLayer Shaders.
  */
 import { useEffect, useRef, useCallback } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import type { SystemWorldLayout } from '../engine/systemMap';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import type { SystemWorldLayout, HiredModelAssignment } from '../engine/systemMap';
+import type { TrainSchedule } from '../engine/trainScheduler';
+import type { BacklogTelemetry, WorkSnapshot } from '../engine/workEngine';
 import {
   createSystemGround,
   createSystemNodes,
   createProviderGuilds,
   createHiringCables,
+  createBacklogWarehouse,
 } from './v2/architecture';
-import { createSystemTransit } from './v2/rails';
+import { createParallelTracksScene } from './v2/workFlows';
 import { getISTHour, getISTLightColor } from './colors';
 import type { CameraPreset } from './cameras';
-import { getCameraPreset, applyTrainCam } from './cameras';
+import { getCameraPreset } from './cameras';
 import { pickScene } from './raycaster';
 import type { PickResult } from './raycaster';
 
 interface Props {
   world: SystemWorldLayout;
+  schedules: TrainSchedule[];
+  assignments: HiredModelAssignment[];
+  backlog: BacklogTelemetry;
   cameraPreset: CameraPreset;
   clockMinutes: number;
-  playing: boolean;
+  weekday: number;
+  simulateReplay: boolean;
   onPick?: (result: PickResult) => void;
+  onWorkSnapshot?: (snap: WorkSnapshot) => void;
 }
 
-export default function SystemCityScene({ world, cameraPreset, clockMinutes, playing, onPick }: Props) {
+export default function SystemCityScene({
+  world,
+  schedules,
+  assignments,
+  backlog,
+  cameraPreset,
+  clockMinutes,
+  weekday,
+  simulateReplay,
+  onPick,
+  onWorkSnapshot,
+}: Props) {
   const mountRef = useRef<HTMLDivElement>(null);
   const cityGroupRef = useRef<THREE.Group | null>(null);
   const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
   const controlsRef = useRef<OrbitControls | null>(null);
   const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
+  const composerRef = useRef<EffectComposer | null>(null);
   const rafRef = useRef<number>(0);
 
   const pickTargetsRef = useRef<THREE.Object3D[]>([]);
-  const archUpdateRef = useRef<((elapsed: number) => void) | null>(null);
-  const cableUpdateRef = useRef<((elapsed: number) => void) | null>(null);
-  const transitUpdateRef = useRef<((elapsed: number, clockMinutes: number, playing: boolean) => void) | null>(null);
-  const leadPoseRef = useRef<(() => { position: THREE.Vector3; direction: THREE.Vector3 } | null) | null>(null);
+  const archUpdateRef = useRef<((elapsed: number, busyIds: Set<string>) => void) | null>(null);
+  const tracksUpdateRef = useRef<
+    ((
+      deltaSeconds: number,
+      elapsed: number,
+      clockMinutes: number,
+      weekday: number,
+      simulateReplay: boolean,
+    ) => WorkSnapshot) | null
+  >(null);
+  const trackPickTargetsRef = useRef<(() => THREE.Object3D[]) | null>(null);
 
   const ambientLightRef = useRef<THREE.AmbientLight | null>(null);
   const hemiLightRef = useRef<THREE.HemisphereLight | null>(null);
@@ -47,10 +79,14 @@ export default function SystemCityScene({ world, cameraPreset, clockMinutes, pla
 
   const clockRef = useRef(clockMinutes);
   clockRef.current = clockMinutes;
-  const playingRef = useRef(playing);
-  playingRef.current = playing;
+  const weekdayRef = useRef(weekday);
+  weekdayRef.current = weekday;
+  const replayRef = useRef(simulateReplay);
+  replayRef.current = simulateReplay;
 
-  const trainCamActiveRef = useRef(cameraPreset === 'train-cam');
+  const workSnapRef = useRef(onWorkSnapshot);
+  workSnapRef.current = onWorkSnapshot;
+
   const transitionRef = useRef<{
     active: boolean;
     targetPos: THREE.Vector3;
@@ -62,23 +98,32 @@ export default function SystemCityScene({ world, cameraPreset, clockMinutes, pla
     const mount = mountRef.current;
     if (!mount) return;
 
+    const w = mount.clientWidth || window.innerWidth;
+    const h = mount.clientHeight || window.innerHeight;
+
     const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, powerPreference: 'high-performance' });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-    renderer.setSize(mount.clientWidth || window.innerWidth, mount.clientHeight || window.innerHeight);
+    renderer.setSize(w, h);
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.25;
+    renderer.toneMappingExposure = 1.15;
     mount.appendChild(renderer.domElement);
     rendererRef.current = renderer;
 
     const theme = getISTLightColor(getISTHour());
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(theme.sky);
-    scene.fog = new THREE.FogExp2(theme.fog, 0.00055);
+    scene.fog = new THREE.FogExp2(theme.fog, 0.00048);
 
-    const aspect = (mount.clientWidth || window.innerWidth) / Math.max(1, mount.clientHeight || window.innerHeight);
-    const camera = new THREE.PerspectiveCamera(48, aspect, 0.5, 2200);
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    const roomEnv = new RoomEnvironment();
+    const envTarget = pmrem.fromScene(roomEnv, 0.04);
+    scene.environment = envTarget.texture;
+    roomEnv.dispose();
+    pmrem.dispose();
+
+    const camera = new THREE.PerspectiveCamera(46, w / Math.max(1, h), 0.5, 2200);
     const initial = getCameraPreset(cameraPreset);
     camera.position.copy(initial.position);
     cameraRef.current = camera;
@@ -86,7 +131,7 @@ export default function SystemCityScene({ world, cameraPreset, clockMinutes, pla
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.target.copy(initial.target);
     controls.enableDamping = true;
-    controls.dampingFactor = 0.06;
+    controls.dampingFactor = 0.055;
     controls.maxPolarAngle = Math.PI / 2 - 0.04;
     controls.minDistance = 24;
     controls.maxDistance = 850;
@@ -102,15 +147,15 @@ export default function SystemCityScene({ world, cameraPreset, clockMinutes, pla
     };
     controls.addEventListener('start', cancelTransition);
 
-    const ambientLight = new THREE.AmbientLight(theme.ambient, theme.intensity * 0.78);
+    const ambientLight = new THREE.AmbientLight(theme.ambient, theme.intensity * 0.52);
     scene.add(ambientLight);
     ambientLightRef.current = ambientLight;
 
-    const hemiLight = new THREE.HemisphereLight(theme.hemiSky, theme.hemiGround, 0.9);
+    const hemiLight = new THREE.HemisphereLight(theme.hemiSky, theme.hemiGround, 0.82);
     scene.add(hemiLight);
     hemiLightRef.current = hemiLight;
 
-    const dirLight = new THREE.DirectionalLight(theme.directional, theme.intensity);
+    const dirLight = new THREE.DirectionalLight(theme.directional, theme.intensity * 1.08);
     dirLight.position.set(160, 260, 140);
     dirLight.castShadow = true;
     dirLight.shadow.mapSize.width = 2048;
@@ -124,7 +169,7 @@ export default function SystemCityScene({ world, cameraPreset, clockMinutes, pla
     scene.add(dirLight);
     dirLightRef.current = dirLight;
 
-    const rimLight = new THREE.DirectionalLight(0x38bdf8, 0.55);
+    const rimLight = new THREE.DirectionalLight(0x38bdf8, 0.6);
     rimLight.position.set(-220, 140, -200);
     scene.add(rimLight);
 
@@ -134,18 +179,28 @@ export default function SystemCityScene({ world, cameraPreset, clockMinutes, pla
     scene.add(cityGroup);
     cityGroupRef.current = cityGroup;
 
+    // Calibrated UnrealBloomPass: clean crisp glow on active Trails & neon collars without washing out cards
+    const composer = new EffectComposer(renderer);
+    composer.addPass(new RenderPass(scene, camera));
+    const bloomPass = new UnrealBloomPass(new THREE.Vector2(w, h), 0.36, 0.32, 0.8);
+    composer.addPass(bloomPass);
+    composer.addPass(new OutputPass());
+    composerRef.current = composer;
+
     const onResize = () => {
-      if (!mount || !rendererRef.current || !cameraRef.current) return;
-      const w = mount.clientWidth || window.innerWidth;
-      const h = mount.clientHeight || window.innerHeight;
-      rendererRef.current.setSize(w, h);
-      cameraRef.current.aspect = w / Math.max(1, h);
+      if (!mount || !rendererRef.current || !cameraRef.current || !composerRef.current) return;
+      const nw = mount.clientWidth || window.innerWidth;
+      const nh = mount.clientHeight || window.innerHeight;
+      rendererRef.current.setSize(nw, nh);
+      composerRef.current.setSize(nw, nh);
+      cameraRef.current.aspect = nw / Math.max(1, nh);
       cameraRef.current.updateProjectionMatrix();
     };
     window.addEventListener('resize', onResize);
 
     let last = performance.now();
     let elapsed = 0;
+    let lastReportTime = -1;
 
     const animate = () => {
       rafRef.current = requestAnimationFrame(animate);
@@ -155,6 +210,7 @@ export default function SystemCityScene({ world, cameraPreset, clockMinutes, pla
       elapsed += delta;
 
       const cm = clockRef.current;
+      const wd = weekdayRef.current;
       const activeHour = Math.floor(cm / 60) % 24;
       const cfg = getISTLightColor(activeHour);
 
@@ -166,7 +222,7 @@ export default function SystemCityScene({ world, cameraPreset, clockMinutes, pla
       }
       if (ambientLightRef.current) {
         ambientLightRef.current.color.setHex(cfg.ambient);
-        ambientLightRef.current.intensity = cfg.intensity * 0.78;
+        ambientLightRef.current.intensity = cfg.intensity * 0.52;
       }
       if (hemiLightRef.current) {
         hemiLightRef.current.color.setHex(cfg.hemiSky);
@@ -174,32 +230,41 @@ export default function SystemCityScene({ world, cameraPreset, clockMinutes, pla
       }
       if (dirLightRef.current) {
         dirLightRef.current.color.setHex(cfg.directional);
-        dirLightRef.current.intensity = cfg.intensity;
+        dirLightRef.current.intensity = cfg.intensity * 1.08;
       }
 
-      archUpdateRef.current?.(elapsed);
-      cableUpdateRef.current?.(elapsed);
-      transitUpdateRef.current?.(elapsed, cm, playingRef.current);
-
-      if (trainCamActiveRef.current) {
-        const pose = leadPoseRef.current?.();
-        if (pose) {
-          applyTrainCam(camera, pose.position, pose.direction);
-          controls.target.copy(pose.position);
+      const workSnap = tracksUpdateRef.current?.(delta, elapsed, cm, wd, replayRef.current);
+      const busyIds = new Set<string>();
+      if (workSnap) {
+        if (workSnap.plannerActive) busyIds.add('planner-dome');
+        for (const j of workSnap.activeJobs) {
+          busyIds.add(j.guildId);
+          if (j.roleTier === 'routine') busyIds.add('bay-routine');
+          if (j.roleTier === 'standard') busyIds.add('bay-standard');
+          if (j.roleTier === 'complex') busyIds.add('bay-complex');
         }
-      } else if (transitionRef.current?.active) {
-        camera.position.lerp(transitionRef.current.targetPos, 0.1);
-        controls.target.lerp(transitionRef.current.targetLook, 0.1);
+        if (elapsed - lastReportTime > 0.35 || lastReportTime < 0) {
+          lastReportTime = elapsed;
+          workSnapRef.current?.(workSnap);
+        }
+      }
+      archUpdateRef.current?.(elapsed, busyIds);
+
+      // Frame-rate-independent smooth exponential damping for camera preset glides
+      if (transitionRef.current?.active) {
+        const damp = 1 - Math.exp(-5.5 * delta);
+        camera.position.lerp(transitionRef.current.targetPos, damp);
+        controls.target.lerp(transitionRef.current.targetLook, damp);
         if (
-          camera.position.distanceTo(transitionRef.current.targetPos) < 0.8 &&
-          controls.target.distanceTo(transitionRef.current.targetLook) < 0.8
+          camera.position.distanceTo(transitionRef.current.targetPos) < 0.6 &&
+          controls.target.distanceTo(transitionRef.current.targetLook) < 0.6
         ) {
           transitionRef.current.active = false;
         }
       }
 
       controls.update();
-      renderer.render(scene, camera);
+      composer.render();
     };
     animate();
 
@@ -208,6 +273,8 @@ export default function SystemCityScene({ world, cameraPreset, clockMinutes, pla
       window.removeEventListener('resize', onResize);
       controls.removeEventListener('start', cancelTransition);
       controls.dispose();
+      composer.dispose();
+      envTarget.dispose();
       renderer.dispose();
       if (renderer.domElement.parentNode === mount) {
         mount.removeChild(renderer.domElement);
@@ -217,12 +284,12 @@ export default function SystemCityScene({ world, cameraPreset, clockMinutes, pla
       controlsRef.current = null;
       cameraRef.current = null;
       rendererRef.current = null;
+      composerRef.current = null;
     };
     // Mount once
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Populate / rebuild System World whenever live data refreshes
   useEffect(() => {
     const cityGroup = cityGroupRef.current;
     if (!cityGroup) return;
@@ -237,27 +304,28 @@ export default function SystemCityScene({ world, cameraPreset, clockMinutes, pla
     archUpdateRef.current = arch.update;
     pickTargetsRef.current.push(...arch.group.children);
 
-    const guildsGroup = createProviderGuilds(world.guilds);
-    cityGroup.add(guildsGroup);
-    pickTargetsRef.current.push(...guildsGroup.children);
+    const warehouse = createBacklogWarehouse({
+      readyCount: backlog.queues.ready.length,
+      reviewCount: backlog.queues.needs_review.length,
+      doneCount: backlog.queues.done.length,
+      failedCount: backlog.queues.failed.length,
+    });
+    cityGroup.add(warehouse);
+    pickTargetsRef.current.push(...warehouse.children);
 
-    const cables = createHiringCables(world.hiringCables);
-    cityGroup.add(cables.group);
-    cableUpdateRef.current = cables.update;
+    const guilds = createProviderGuilds(world.guilds);
+    cityGroup.add(guilds.group);
+    pickTargetsRef.current.push(...guilds.group.children);
 
-    const transit = createSystemTransit(world.routes);
-    cityGroup.add(transit.group);
-    transitUpdateRef.current = transit.update;
-    leadPoseRef.current = transit.getLeadTrainPose;
-    pickTargetsRef.current.push(...transit.getTrainPickTargets());
-  }, [world]);
+    cityGroup.add(createHiringCables(world.hiringCables));
+
+    const tracks = createParallelTracksScene(schedules, assignments, backlog, arch.nodeCoords, guilds.guildCoords);
+    cityGroup.add(tracks.group);
+    tracksUpdateRef.current = tracks.update;
+    trackPickTargetsRef.current = tracks.getPickTargets;
+  }, [world, schedules, assignments, backlog]);
 
   useEffect(() => {
-    trainCamActiveRef.current = cameraPreset === 'train-cam';
-    if (cameraPreset === 'train-cam') {
-      transitionRef.current = null;
-      return;
-    }
     const { position, target } = getCameraPreset(cameraPreset);
     transitionRef.current = { active: true, targetPos: position, targetLook: target };
   }, [cameraPreset]);
@@ -274,11 +342,15 @@ export default function SystemCityScene({ world, cameraPreset, clockMinutes, pla
     if (down && Math.hypot(e.clientX - down.x, e.clientY - down.y) > 6) return;
     if (!rendererRef.current || !cameraRef.current) return;
 
+    const targets = [
+      ...(trackPickTargetsRef.current?.() ?? []),
+      ...pickTargetsRef.current,
+    ];
     const result = pickScene(
       e.nativeEvent,
       rendererRef.current.domElement,
       cameraRef.current,
-      pickTargetsRef.current,
+      targets,
     );
     if (result.kind !== 'none') {
       onPickRef.current?.(result);

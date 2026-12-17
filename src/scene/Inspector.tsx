@@ -1,11 +1,12 @@
 /**
- * Read-only System Node, Provider Guild Talent Roster, and Monorail Train Inspector.
+ * Read-only System Node, Provider Guild Talent Roster, and Work Shuttle Inspector.
  */
 import { useState, useMemo } from 'react';
 import type { PickResult } from './raycaster';
 import type { OpenRouterCatalogModel } from '../engine/openrouter';
 import type { TrainSchedule } from '../engine/trainScheduler';
 import type { SystemWorldLayout, ProviderGuildDef, SystemNodeDef, HealthStatus } from '../engine/systemMap';
+import type { ActiveWorkJob } from '../engine/workEngine';
 
 interface Props {
   pick: PickResult | null;
@@ -13,6 +14,7 @@ interface Props {
   world: SystemWorldLayout;
   models: OpenRouterCatalogModel[];
   schedules: TrainSchedule[];
+  activeJobs?: ActiveWorkJob[];
   onInspectGuild?: (guildId: string) => void;
 }
 
@@ -163,13 +165,9 @@ function GuildTalentPanel({ guild }: { guild: ProviderGuildDef }) {
 
   return (
     <div className="space-y-3">
-      {/* Guild Header Summary */}
       <div>
         <div className="flex items-center gap-2 mb-1">
-          <span
-            className="w-2.5 h-2.5 rounded-full shrink-0"
-            style={{ background: guild.accentHex }}
-          />
+          <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ background: guild.accentHex }} />
           <span className="text-slate-100 font-semibold text-sm">{guild.name} Guild</span>
           <span className="ml-auto text-xs font-mono text-slate-400">{guild.models.length} talents</span>
         </div>
@@ -193,7 +191,6 @@ function GuildTalentPanel({ guild }: { guild: ProviderGuildDef }) {
         </div>
       </div>
 
-      {/* Currently Staffed Banner */}
       {guild.hiredRoles.length > 0 && (
         <div className="rounded-lg border border-emerald-800/60 bg-emerald-950/20 p-2.5 space-y-1.5">
           <div className="text-[10px] font-mono uppercase tracking-widest text-emerald-300">Active Saeyon Leases</div>
@@ -206,7 +203,6 @@ function GuildTalentPanel({ guild }: { guild: ProviderGuildDef }) {
         </div>
       )}
 
-      {/* Search + Capability Filters */}
       <div className="space-y-1.5">
         <input
           type="text"
@@ -234,7 +230,6 @@ function GuildTalentPanel({ guild }: { guild: ProviderGuildDef }) {
         </div>
       </div>
 
-      {/* Hirable Talents Roster */}
       <div className="space-y-1.5 max-h-64 overflow-y-auto pr-0.5">
         {filtered.length === 0 ? (
           <div className="text-center py-4 text-xs text-slate-500 font-mono">No models match filter</div>
@@ -262,16 +257,14 @@ function GuildTalentPanel({ guild }: { guild: ProviderGuildDef }) {
                     {fmtCost(m.promptPricePerM, m.isFree)}
                   </span>
                 </div>
-
                 <div className="flex items-center justify-between gap-2 text-[10px] font-mono text-slate-400">
                   <span>Out: {fmtCost(m.completionPricePerM, m.isFree)}</span>
                   <span>{Math.round(m.contextLength / 1000)}k ctx</span>
                 </div>
-
                 {(roles || m.supportsTools || m.supportsVision || m.supportsReasoning || m.deprecated) && (
                   <div className="flex gap-1 flex-wrap pt-0.5">
                     {roles?.map((r) => (
-                      <span key={r} className="text-[9px] font-mono bg-emerald-500/20 border border-emerald-500/60 text-emerald-200 rounded px-1 py-0.2">
+                      <span key={r} className="text-[9px] font-mono bg-emerald-500/20 border border-emerald-500/60 text-emerald-200 rounded px-1">
                         ★ {r}
                       </span>
                     ))}
@@ -290,47 +283,74 @@ function GuildTalentPanel({ guild }: { guild: ProviderGuildDef }) {
   );
 }
 
-function TrainPanel({
-  pick,
-  schedules,
-  models,
-}: {
-  pick: PickResult & { kind: 'train' };
-  schedules: TrainSchedule[];
-  models: OpenRouterCatalogModel[];
-}) {
-  const sched =
-    schedules.find((s) => s.id === pick.scheduleId) ??
-    schedules.find((s) => s.name === pick.label);
-  const hiredModel = sched ? findCatalogModel(models, sched.skyscraper) : undefined;
+function WorkJobPanel({ job, models }: { job: ActiveWorkJob; models: OpenRouterCatalogModel[] }) {
+  const m = findCatalogModel(models, job.hiredModelId);
+  const stages = [
+    'Planner dispatches from Ready Rack',
+    `${job.roleLabel} executes on Track ${job.trackIndex + 1}`,
+    `Calling ${job.hiredModelId.split('/')[1] ?? job.hiredModelId}`,
+    'PRReviewer Gate -> Done Vault',
+  ];
 
   return (
     <div className="space-y-3">
       <div>
-        <div className="text-slate-100 font-semibold text-sm">{pick.label || pick.id}</div>
-        <div className="text-slate-400 text-xs mt-0.5">Active Schedule Monorail</div>
+        <div className="text-slate-100 font-semibold text-sm">{job.title}</div>
+        <div className="text-slate-400 text-xs mt-0.5">
+          Track {job.trackIndex + 1} · Role: {job.roleLabel}
+        </div>
       </div>
+
       <div className="bg-slate-900/60 border border-slate-800 rounded-lg px-3 py-1">
-        {kv('Cadence', sched?.cadence ?? 'Scheduled')}
-        {kv('Origin Station', sched?.station ?? 'Saeyon Citadel')}
-        {kv('Hired Model', sched?.skyscraper ?? 'Configured agent')}
-        {hiredModel && kv('Rate', `${fmtCost(hiredModel.promptPricePerM, hiredModel.isFree)} in / ${fmtCost(hiredModel.completionPricePerM, hiredModel.isFree)} out`)}
+        {kv('Origin', job.originLabel)}
+        {kv('Parallel Track', `Track ${job.trackIndex + 1}`)}
+        {kv('Role Tier', job.roleLabel)}
+        {kv('Hired Model', job.hiredModelId)}
+        {m && kv('Rate', `${fmtCost(m.promptPricePerM, m.isFree)} in / ${fmtCost(m.completionPricePerM, m.isFree)} out`)}
+      </div>
+
+      <div className="space-y-1.5">
+        <div className="text-slate-500 text-[10px] font-mono uppercase tracking-widest">Execution Stages</div>
+        {stages.map((label, idx) => {
+          const done = idx < job.currentStageIndex;
+          const active = idx === job.currentStageIndex;
+          return (
+            <div
+              key={label}
+              className={[
+                'rounded border px-2.5 py-1.5 text-xs font-mono',
+                active
+                  ? 'border-cyan-500 bg-cyan-950/35 text-cyan-200'
+                  : done
+                    ? 'border-emerald-800/60 bg-emerald-950/20 text-emerald-300'
+                    : 'border-slate-800 bg-slate-900/40 text-slate-500',
+              ].join(' ')}
+            >
+              {done ? '✓ ' : active ? '▶ ' : '○ '}
+              {label}
+            </div>
+          );
+        })}
       </div>
     </div>
   );
 }
 
-export default function Inspector({ pick, onClose, world, models, schedules, onInspectGuild }: Props) {
+export default function Inspector({ pick, onClose, world, models, activeJobs, onInspectGuild }: Props) {
   if (!pick || pick.kind === 'none') return null;
 
   const node = pick.kind === 'system-node' ? world.nodes.find((n) => n.id === pick.id) : undefined;
   const guild = pick.kind === 'guild' ? world.guilds.find((g) => g.id === pick.id) : undefined;
+  const workJob =
+    pick.kind === 'work-job'
+      ? activeJobs?.find((j) => j.id === pick.id || `track-${j.trackIndex}` === pick.id)
+      : undefined;
 
   const headerTitle =
     pick.kind === 'guild'
       ? 'Inside Provider Guild'
-      : pick.kind === 'train'
-        ? 'Schedule Monorail'
+      : pick.kind === 'work-job'
+        ? 'Active Work Dispatch'
         : node?.zone === 'citadel'
           ? 'Saeyon Component'
           : node?.zone === 'repos'
@@ -360,8 +380,9 @@ export default function Inspector({ pick, onClose, world, models, schedules, onI
       <div className="px-4 py-3">
         {node && <SystemNodePanel node={node} models={models} onInspectGuild={onInspectGuild} />}
         {guild && <GuildTalentPanel guild={guild} />}
-        {pick.kind === 'train' && (
-          <TrainPanel pick={pick as PickResult & { kind: 'train' }} schedules={schedules} models={models} />
+        {workJob && <WorkJobPanel job={workJob} models={models} />}
+        {pick.kind === 'work-job' && !workJob && (
+          <div className="text-xs text-slate-300">{pick.label} — dispatch finished.</div>
         )}
       </div>
     </div>

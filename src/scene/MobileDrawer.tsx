@@ -1,5 +1,5 @@
 /**
- * Collapsible mobile bottom dock for <640px screens — leaves 3D campus open by default.
+ * Collapsible mobile bottom dock for <640px screens — shows exact parallel track ratio.
  */
 import { useState } from 'react';
 import type { CameraPreset } from './cameras';
@@ -12,20 +12,21 @@ interface Props {
   scrubberState: ScrubberState;
   onScrubberChange: (s: ScrubberState) => void;
   cityHallOpen: boolean;
-  conflictOpen: boolean;
+  tracksOpen: boolean;
   legendOpen: boolean;
   onToggleCityHall: () => void;
-  onToggleConflicts: () => void;
-  scheduleCount: number;
+  onToggleTracks: () => void;
+  runningCount: number;
+  maxTracks: number;
   onToggleLegend: () => void;
 }
 
 const PRESETS: { id: CameraPreset; label: string }[] = [
   { id: 'overview', label: 'Overview' },
   { id: 'street-fly', label: 'Citadel' },
-  { id: 'train-cam', label: 'Trains' },
   { id: 'shipyards', label: 'Docks' },
   { id: 'guilds', label: 'Guilds' },
+  { id: 'cf-harbor', label: 'Infra' },
 ];
 
 function fmtTime(minutes: number): string {
@@ -40,11 +41,12 @@ export default function MobileDrawer({
   scrubberState,
   onScrubberChange,
   cityHallOpen,
-  conflictOpen,
+  tracksOpen,
   legendOpen,
   onToggleCityHall,
-  onToggleConflicts,
-  scheduleCount,
+  onToggleTracks,
+  runningCount,
+  maxTracks,
   onToggleLegend,
 }: Props) {
   const [scrubberOpen, setScrubberOpen] = useState(false);
@@ -67,17 +69,19 @@ export default function MobileDrawer({
         </button>
 
         <button
-          onClick={onToggleConflicts}
-          aria-pressed={conflictOpen}
-          aria-label="Toggle Schedule Radar"
+          onClick={onToggleTracks}
+          aria-pressed={tracksOpen}
+          aria-label="Toggle Worker Tracks"
           className={[
             'px-2 py-1 rounded text-xs font-mono border transition-colors',
-            conflictOpen
+            tracksOpen
               ? 'bg-cyan-500/20 border-cyan-400 text-cyan-200'
-              : 'bg-slate-900/80 border-slate-700 text-slate-300',
+              : runningCount > 0
+                ? 'bg-emerald-950/60 border-emerald-700 text-emerald-200'
+                : 'bg-slate-900/80 border-slate-700 text-slate-300',
           ].join(' ')}
         >
-          ⚡ {scheduleCount}
+          ⚡ {runningCount}/{maxTracks}
         </button>
 
         <button

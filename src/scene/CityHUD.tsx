@@ -1,15 +1,15 @@
 /**
- * Read-only Titanium System HUD — top status bar, mutually exclusive left/right drawers,
- * bottom 24h scrubber + zone cameras, and collapsible mobile dock.
+ * Read-only Titanium System HUD — displays precise Parallel Track occupancy (e.g. 0/3 Standby vs 2/3 Running),
+ * Live Backlog Queues, Provider Guild Directory, and Scrubber.
  */
 import { lazy, Suspense, useState, useCallback, useEffect } from 'react';
 import type { CameraPreset } from './cameras';
 import type { FreshnessBadge } from '../engine/cache';
 import type { PickResult } from './raycaster';
 import type { OpenRouterCatalogModel } from '../engine/openrouter';
-import type { Collision } from '../engine/collisions';
 import type { TrainSchedule } from '../engine/trainScheduler';
 import type { SystemWorldLayout } from '../engine/systemMap';
+import type { WorkSnapshot } from '../engine/workEngine';
 import type { ScrubberState } from './Scrubber';
 import type { CityHallData } from './CityHall';
 
@@ -31,8 +31,10 @@ export interface CityHUDProps {
   pickInfo: PickResult | null;
   onSelectPick: (p: PickResult | null) => void;
   cityHallData: CityHallData;
-  collisions: Collision[];
   schedules: TrainSchedule[];
+  workSnapshot: WorkSnapshot;
+  simulateReplay: boolean;
+  onToggleReplay: () => void;
   scrubberState: ScrubberState;
   onScrubberChange: (s: ScrubberState) => void;
 }
@@ -40,9 +42,9 @@ export interface CityHUDProps {
 const PRESETS: { id: CameraPreset; label: string; key: string }[] = [
   { id: 'overview', label: 'Overview', key: 'R' },
   { id: 'street-fly', label: 'Citadel', key: 'S' },
-  { id: 'train-cam', label: 'Train Cam', key: 'T' },
   { id: 'shipyards', label: 'Shipyards', key: 'W' },
   { id: 'guilds', label: 'Guilds', key: 'G' },
+  { id: 'cf-harbor', label: 'Infra', key: 'C' },
 ];
 
 function BadgeChip({ badge }: { badge: FreshnessBadge }) {
@@ -72,20 +74,22 @@ export default function CityHUD({
   pickInfo,
   onSelectPick,
   cityHallData,
-  collisions,
   schedules,
+  workSnapshot,
+  simulateReplay,
+  onToggleReplay,
   scrubberState,
   onScrubberChange,
 }: CityHUDProps) {
   const [leftPanel, setLeftPanel] = useState<'hall' | 'legend' | null>(null);
-  const [radarOpen, setRadarOpen] = useState(false);
+  const [tracksOpen, setTracksOpen] = useState(false);
 
   const cityHallOpen = leftPanel === 'hall';
   const legendOpen = leftPanel === 'legend';
 
   useEffect(() => {
     if (pickInfo && pickInfo.kind !== 'none') {
-      setRadarOpen(false);
+      setTracksOpen(false);
     }
   }, [pickInfo]);
 
@@ -97,8 +101,8 @@ export default function CityHUD({
     setLeftPanel((prev) => (prev === 'legend' ? null : 'legend'));
   }, []);
 
-  const toggleRadar = useCallback(() => {
-    setRadarOpen((prev) => {
+  const toggleTracks = useCallback(() => {
+    setTracksOpen((prev) => {
       const next = !prev;
       if (next) onSelectPick(null);
       return next;
@@ -126,7 +130,7 @@ export default function CityHUD({
 
   const handleJumpToWindow = useCallback(
     (minute: number, weekday: number) => {
-      onScrubberChange({ ...scrubberState, clockMinutes: minute, weekday, playing: false });
+      onScrubberChange({ ...scrubberState, clockMinutes: minute, weekday });
     },
     [scrubberState, onScrubberChange],
   );
@@ -140,7 +144,7 @@ export default function CityHUD({
       if (e.key === 'l' || e.key === 'L') toggleLegend();
       if (e.key === 'Escape') {
         setLeftPanel(null);
-        setRadarOpen(false);
+        setTracksOpen(false);
         onSelectPick(null);
       }
     };
@@ -148,23 +152,30 @@ export default function CityHUD({
     return () => window.removeEventListener('keydown', onKey);
   }, [toggleCityHall, toggleLegend, onSelectPick]);
 
+  const { runningCount, maxParallelWorkers } = workSnapshot;
   const healthDot =
-    world.overallHealth === 'healthy'
-      ? 'bg-emerald-400 shadow-[0_0_8px_#34d399]'
-      : world.overallHealth === 'warning'
-        ? 'bg-amber-400 shadow-[0_0_8px_#fbbf24]'
-        : 'bg-rose-400 shadow-[0_0_8px_#fb7185]';
+    runningCount > 0
+      ? 'bg-cyan-400 shadow-[0_0_8px_#22d3ee]'
+      : world.overallHealth === 'healthy'
+        ? 'bg-emerald-400 shadow-[0_0_8px_#34d399]'
+        : 'bg-amber-400 shadow-[0_0_8px_#fbbf24]';
 
   return (
     <div className="absolute inset-0 pointer-events-none z-20 flex flex-col" aria-label="HUD">
-      {/* ── Top bar ── */}
-      <div className="flex items-center gap-2 px-3 sm:px-4 py-2 bg-[#070b14]/85 backdrop-blur-md border-b border-slate-800/80 pointer-events-auto">
+      <div className="flex items-center gap-2 px-3 sm:px-4 py-2 bg-[#070b14]/88 backdrop-blur-md border-b border-slate-800/80 pointer-events-auto">
         <div className="flex items-center gap-2 min-w-0">
           <span className={`w-2 h-2 rounded-full shrink-0 ${healthDot}`} />
           <span className="text-slate-100 font-semibold tracking-tight text-sm truncate">Modelopolis</span>
           <span className="hidden md:inline text-slate-400 text-[11px] font-mono">
-            {world.guilds.length} guilds · {models.length} models
+            {runningCount > 0
+              ? `${runningCount}/${maxParallelWorkers} tracks busy`
+              : `Standby · 0/${maxParallelWorkers} tracks`}
           </span>
+          {simulateReplay && (
+            <span className="text-[9px] font-mono text-amber-300 border border-amber-700/70 bg-amber-950/50 rounded px-1">
+              REPLAY
+            </span>
+          )}
         </div>
 
         <div className="ml-auto sm:ml-2 flex items-center gap-1.5">
@@ -180,7 +191,6 @@ export default function CityHUD({
           </button>
         </div>
 
-        {/* Desktop utility drawers */}
         <div className="hidden sm:flex ml-auto items-center gap-1.5">
           <button
             onClick={toggleCityHall}
@@ -198,18 +208,20 @@ export default function CityHUD({
           </button>
 
           <button
-            onClick={toggleRadar}
-            aria-pressed={radarOpen}
-            aria-label="Toggle Schedule Radar"
-            title="Schedules & Trains"
+            onClick={toggleTracks}
+            aria-pressed={tracksOpen}
+            aria-label="Toggle Worker Tracks"
+            title="Parallel Worker Tracks & Queues"
             className={[
               'px-2.5 py-1 rounded text-xs font-mono border transition-colors',
-              radarOpen
+              tracksOpen
                 ? 'bg-cyan-500/20 border-cyan-400 text-cyan-200'
-                : 'bg-slate-900/70 border-slate-700 text-slate-300 hover:border-slate-500 hover:text-white',
+                : runningCount > 0
+                  ? 'bg-emerald-950/50 border-emerald-700 text-emerald-200 hover:border-emerald-400'
+                  : 'bg-slate-900/70 border-slate-700 text-slate-300 hover:border-slate-500 hover:text-white',
             ].join(' ')}
           >
-            ⚡ Trains ({schedules.length})
+            ⚡ Tracks ({runningCount}/{maxParallelWorkers})
           </button>
 
           <button
@@ -229,7 +241,6 @@ export default function CityHUD({
         </div>
       </div>
 
-      {/* ── Drawers (mutually exclusive left/right slots) ── */}
       <Suspense fallback={<PanelFallback />}>
         <CityHall
           open={cityHallOpen}
@@ -249,6 +260,7 @@ export default function CityHUD({
           world={world}
           models={models}
           schedules={schedules}
+          activeJobs={workSnapshot.activeJobs}
           onInspectGuild={handleInspectGuild}
         />
       </Suspense>
@@ -259,15 +271,16 @@ export default function CityHUD({
 
       <Suspense fallback={<PanelFallback />}>
         <ConflictList
-          open={radarOpen}
-          onClose={() => setRadarOpen(false)}
-          collisions={collisions}
+          open={tracksOpen}
+          onClose={() => setTracksOpen(false)}
+          workSnapshot={workSnapshot}
           schedules={schedules}
+          simulateReplay={simulateReplay}
+          onToggleReplay={onToggleReplay}
           onJumpToWindow={handleJumpToWindow}
         />
       </Suspense>
 
-      {/* ── Desktop bottom bar: camera presets + scrubber ── */}
       <div className="mt-auto hidden sm:flex flex-col gap-2 pb-4 px-4 pointer-events-none">
         <div className="max-w-lg mx-auto w-full bg-[#070b14]/85 backdrop-blur-md border border-slate-800/90 rounded-xl px-4 py-2.5 shadow-xl pointer-events-auto">
           <Suspense fallback={null}>
@@ -294,7 +307,6 @@ export default function CityHUD({
         </div>
       </div>
 
-      {/* ── 390px mobile bottom dock ── */}
       <Suspense fallback={null}>
         <MobileDrawer
           preset={preset}
@@ -302,11 +314,12 @@ export default function CityHUD({
           scrubberState={scrubberState}
           onScrubberChange={onScrubberChange}
           cityHallOpen={cityHallOpen}
-          conflictOpen={radarOpen}
+          tracksOpen={tracksOpen}
           legendOpen={legendOpen}
           onToggleCityHall={toggleCityHall}
-          onToggleConflicts={toggleRadar}
-          scheduleCount={schedules.length}
+          onToggleTracks={toggleTracks}
+          runningCount={runningCount}
+          maxTracks={maxParallelWorkers}
           onToggleLegend={toggleLegend}
         />
       </Suspense>

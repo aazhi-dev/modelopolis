@@ -6,7 +6,6 @@ import { loadFallbackCatalog, loadOpenRouterCatalog } from './engine/openrouter'
 import { freshnessBadge } from './engine/cache';
 import type { FreshnessBadge } from './engine/cache';
 import { detectConflicts } from './engine/collisions';
-import type { Collision } from './engine/collisions';
 import type { TrainSchedule } from './engine/trainScheduler';
 import {
   estimateInfraCost,
@@ -20,7 +19,15 @@ import {
   DEFAULT_ASSIGNMENTS,
   DEFAULT_SYSTEM_SCHEDULES,
   type HiredModelAssignment,
+  type HealthStatus,
 } from './engine/systemMap';
+import {
+  DEFAULT_BACKLOG_TELEMETRY,
+  evaluateWorkState,
+  type BacklogTelemetry,
+  type BacklogTaskItem,
+  type WorkSnapshot,
+} from './engine/workEngine';
 import type { PickResult } from './scene/raycaster';
 import type { CityHUDProps } from './scene/CityHUD';
 import type { ScrubberState } from './scene/Scrubber';
@@ -28,6 +35,15 @@ import type { CityHallData } from './scene/CityHall';
 
 const SystemCityScene = lazy(() => import('./scene/SystemCityScene'));
 const CityHUD = lazy(() => import('./scene/CityHUD'));
+
+interface SaeyonAgentsPayload {
+  planner?: { model?: string };
+  tiers?: {
+    routine?: { primary?: string; fallbacks?: string[] };
+    standard?: { primary?: string; fallbacks?: string[] };
+    complex?: { primary?: string; fallbacks?: string[] };
+  };
+}
 
 interface SnapshotPayload {
   ok?: boolean;
@@ -37,16 +53,15 @@ interface SnapshotPayload {
     openrouter?: { source?: 'live' | 'fallback'; models?: OpenRouterCatalogModel[] };
     saeyon?: {
       source?: 'live' | 'demo';
-      agents?: {
-        planner?: { model?: string };
-        tiers?: {
-          routine?: { primary?: string; fallbacks?: string[] };
-          standard?: { primary?: string; fallbacks?: string[] };
-          complex?: { primary?: string; fallbacks?: string[] };
-        };
-      };
+      agents?: SaeyonAgentsPayload;
       schedules?: Array<{ id?: string; name?: string; cadence?: string; station?: string; skyscraper?: string; provider?: string }>;
       budget?: { spendUsd?: number | null };
+      backlog?: {
+        maxParallelWorkers?: number;
+        plannerActive?: boolean;
+        queues?: Partial<Record<'ready' | 'in_progress' | 'needs_review' | 'done' | 'failed', Array<Record<string, unknown>>>>;
+      };
+      kaavalan?: { status?: string; lastCheckSummary?: string };
     };
     cloudflare?: {
       inputs?: CloudflareInputs;
@@ -76,15 +91,6 @@ function normalizeSchedules(
   return parsed.length > 0 ? parsed : DEFAULT_SYSTEM_SCHEDULES;
 }
 
-interface SaeyonAgentsPayload {
-  planner?: { model?: string };
-  tiers?: {
-    routine?: { primary?: string; fallbacks?: string[] };
-    standard?: { primary?: string; fallbacks?: string[] };
-    complex?: { primary?: string; fallbacks?: string[] };
-  };
-}
-
 function normalizeAssignments(agents: SaeyonAgentsPayload | undefined): HiredModelAssignment[] {
   if (!agents || typeof agents !== 'object') return DEFAULT_ASSIGNMENTS;
   const next = DEFAULT_ASSIGNMENTS.map((d) => ({ ...d, fallbackModelIds: [...d.fallbackModelIds] }));
@@ -104,6 +110,42 @@ function normalizeAssignments(agents: SaeyonAgentsPayload | undefined): HiredMod
   mapTier('standard');
   mapTier('complex');
   return next;
+}
+
+function normalizeQueueList(
+  items: Array<Record<string, unknown>> | undefined,
+  status: BacklogTaskItem['status'],
+): BacklogTaskItem[] {
+  if (!Array.isArray(items)) return [];
+  return items.map((r, i) => ({
+    key: String(r.key ?? r.id ?? `${status}-${i}`),
+    title: String(r.title ?? r.goal ?? r.name ?? r.key ?? 'Task'),
+    roleTier: (r.roleTier as HiredModelAssignment['tier']) ?? (r.tier as HiredModelAssignment['tier']) ?? 'standard',
+    modelId: String(r.modelId ?? r.model ?? r.worker_model ?? 'anthropic/claude-sonnet-4'),
+    status,
+    trackIndex: typeof r.trackIndex === 'number' ? r.trackIndex : undefined,
+  }));
+}
+
+interface SaeyonBacklogPayload {
+  maxParallelWorkers?: number;
+  plannerActive?: boolean;
+  queues?: Partial<Record<'ready' | 'in_progress' | 'needs_review' | 'done' | 'failed', Array<Record<string, unknown>>>>;
+}
+
+function normalizeBacklog(raw: SaeyonBacklogPayload | undefined): BacklogTelemetry {
+  if (!raw || !raw.queues) return DEFAULT_BACKLOG_TELEMETRY;
+  return {
+    maxParallelWorkers: typeof raw.maxParallelWorkers === 'number' ? raw.maxParallelWorkers : 3,
+    plannerActive: Boolean(raw.plannerActive),
+    queues: {
+      ready: normalizeQueueList(raw.queues.ready, 'ready'),
+      in_progress: normalizeQueueList(raw.queues.in_progress, 'in_progress'),
+      needs_review: normalizeQueueList(raw.queues.needs_review, 'needs_review'),
+      done: normalizeQueueList(raw.queues.done, 'done'),
+      failed: normalizeQueueList(raw.queues.failed, 'failed'),
+    },
+  };
 }
 
 function countAwsTasks(inputs: AwsInputs): number {
@@ -126,7 +168,9 @@ export default function App() {
   const [pickInfo, setPickInfo] = useState<PickResult | null>(null);
   const [schedules, setSchedules] = useState<TrainSchedule[]>(DEFAULT_SYSTEM_SCHEDULES);
   const [assignments, setAssignments] = useState<HiredModelAssignment[]>(DEFAULT_ASSIGNMENTS);
-  const [collisions, setCollisions] = useState<Collision[]>(() => detectConflicts(DEFAULT_SYSTEM_SCHEDULES));
+  const [backlog, setBacklog] = useState<BacklogTelemetry>(DEFAULT_BACKLOG_TELEMETRY);
+  const [kaavalanStatus, setKaavalanStatus] = useState<HealthStatus>('healthy');
+  const [simulateReplay, setSimulateReplay] = useState(false);
 
   const [saeyonSpendUsd, setSaeyonSpendUsd] = useState<number | null>(12.4);
   const [cfInputs, setCfInputs] = useState<CloudflareInputs>(SAMPLE_CLOUDFLARE_INPUTS);
@@ -136,10 +180,21 @@ export default function App() {
 
   const [scrubberState, setScrubberState] = useState<ScrubberState>(() => ({
     clockMinutes: getISTMinutes(),
-    playing: true,
+    playing: false, // Scrubber stays exact to real IST time unless played
     speedMultiplier: 1,
     weekday: new Date().getDay(),
   }));
+
+  const [workSnapshot, setWorkSnapshot] = useState<WorkSnapshot>(() =>
+    evaluateWorkState({
+      clockMinutes: scrubberState.clockMinutes,
+      weekday: scrubberState.weekday,
+      schedules: DEFAULT_SYSTEM_SCHEDULES,
+      assignments: DEFAULT_ASSIGNMENTS,
+      backlog: DEFAULT_BACKLOG_TELEMETRY,
+      simulateReplay: false,
+    }),
+  );
 
   const loadData = useCallback(async (force = false) => {
     setRefreshing(true);
@@ -163,14 +218,13 @@ export default function App() {
                 ),
               );
 
-              const nextSchedules = normalizeSchedules(snap.saeyon?.schedules);
-              setSchedules(nextSchedules);
-              setCollisions(detectConflicts(nextSchedules));
+              setSchedules(normalizeSchedules(snap.saeyon?.schedules));
               setAssignments(normalizeAssignments(snap.saeyon?.agents));
-
-              if (snap.saeyon?.budget?.spendUsd != null) {
-                setSaeyonSpendUsd(snap.saeyon.budget.spendUsd);
+              setBacklog(normalizeBacklog(snap.saeyon?.backlog));
+              if (snap.saeyon?.kaavalan?.status === 'alert' || snap.saeyon?.kaavalan?.status === 'warning') {
+                setKaavalanStatus(snap.saeyon.kaavalan.status);
               }
+              if (snap.saeyon?.budget?.spendUsd != null) setSaeyonSpendUsd(snap.saeyon.budget.spendUsd);
               if (snap.cloudflare?.inputs) setCfInputs(snap.cloudflare.inputs);
               if (snap.cloudflare?.estimate?.monthlyUsd != null) setCfCostUsd(snap.cloudflare.estimate.monthlyUsd);
               if (snap.aws?.inputs) setAwsInputs(snap.aws.inputs);
@@ -180,7 +234,7 @@ export default function App() {
           }
         }
       } catch {
-        // Static preview or offline fallback below
+        // Offline / preview fallback below
       }
 
       try {
@@ -205,7 +259,6 @@ export default function App() {
     void loadData(false);
   }, [loadData]);
 
-  // Camera keyboard shortcuts
   const handleKeyDown = useCallback((e: KeyboardEvent) => {
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     const tag = (e.target as HTMLElement | null)?.tagName;
@@ -214,7 +267,6 @@ export default function App() {
     const camMap: Record<string, CameraPreset> = {
       r: 'overview', R: 'overview',
       s: 'street-fly', S: 'street-fly',
-      t: 'train-cam', T: 'train-cam',
       w: 'shipyards', W: 'shipyards',
       g: 'guilds', G: 'guilds',
       c: 'cf-harbor', C: 'cf-harbor',
@@ -232,18 +284,21 @@ export default function App() {
     void loadData(true);
   }, [loadData]);
 
+  const collisions = useMemo(() => detectConflicts(schedules), [schedules]);
+
   const world = useMemo(
     () =>
       buildSystemWorld({
         models,
         schedules,
         assignments,
+        kaavalanStatus,
         saeyonSpendUsd,
         cfCostUsd,
         awsCostUsd,
         conflictCount: collisions.length,
       }),
-    [models, schedules, assignments, saeyonSpendUsd, cfCostUsd, awsCostUsd, collisions.length],
+    [models, schedules, assignments, kaavalanStatus, saeyonSpendUsd, cfCostUsd, awsCostUsd, collisions.length],
   );
 
   const cityHallData: CityHallData = {
@@ -281,8 +336,10 @@ export default function App() {
     pickInfo,
     onSelectPick: setPickInfo,
     cityHallData,
-    collisions,
     schedules,
+    workSnapshot,
+    simulateReplay,
+    onToggleReplay: () => setSimulateReplay((v) => !v),
     scrubberState,
     onScrubberChange: setScrubberState,
   };
@@ -297,10 +354,15 @@ export default function App() {
         {models.length > 0 && (
           <SystemCityScene
             world={world}
+            schedules={schedules}
+            assignments={assignments}
+            backlog={backlog}
             cameraPreset={preset}
             clockMinutes={Math.floor(scrubberState.clockMinutes)}
-            playing={scrubberState.playing}
+            weekday={scrubberState.weekday}
+            simulateReplay={simulateReplay}
             onPick={setPickInfo}
+            onWorkSnapshot={setWorkSnapshot}
           />
         )}
         <CityHUD {...hudProps} />

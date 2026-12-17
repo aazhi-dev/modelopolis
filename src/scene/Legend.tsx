@@ -15,9 +15,10 @@ const ZONES = [
 ];
 
 const CONNECTIONS = [
-  { color: '#10f98c', label: 'Primary Lease Cable — active hired model powering role' },
-  { color: '#64748b', label: 'Fallback Cable — backup model chain' },
-  { color: '#38bdf8', label: 'Monorail Viaduct — scheduled job traffic flowing through org' },
+  { color: '#a5b4fc', label: 'Stage 1 — Schedule / Chat trigger dispatches into Planner HQ' },
+  { color: '#10f98c', label: 'Stage 2 — Planner picks Role Worker Bay (Routine / Standard / Complex)' },
+  { color: '#facc15', label: 'Stage 3 — Worker Bay calls its hired Model in East Provider Guild' },
+  { color: '#38bdf8', label: 'Stage 4 — PRReviewer Gate merge check or ntfy Command Spire delivery' },
 ];
 
 export default function Legend({ open, onClose }: Props) {

@@ -40,8 +40,8 @@ const PRESETS: Record<CameraPreset, CameraState> = {
     target: new THREE.Vector3(245, 22, 0),
   },
   'cf-harbor': {
-    position: new THREE.Vector3(-105, 68, 285),
-    target: new THREE.Vector3(0, 12, 168),
+    position: new THREE.Vector3(0, 74, 295),
+    target: new THREE.Vector3(0, 14, 168),
   },
   'aws-district': {
     position: new THREE.Vector3(115, 68, 285),

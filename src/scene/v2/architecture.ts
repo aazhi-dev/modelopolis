@@ -1,6 +1,6 @@
 /**
- * Architectural 3D landmarks for Modelopolis V2:
- * Saeyon Citadel, Integrations, Repo Shipyards, Utility Grid, and Provider Guild Towers.
+ * High-Craft Architectural 3D Landmarks for Modelopolis V3:
+ * Studio PBR reflections + HDR neon trims designed for UnrealBloomPass + RoomEnvironment.
  */
 import * as THREE from 'three';
 import type {
@@ -21,128 +21,142 @@ const STATUS_COLOR: Record<HealthStatus, number> = {
 function createGlassTexture(): THREE.CanvasTexture | null {
   if (typeof document === 'undefined') return null;
   const c = document.createElement('canvas');
-  c.width = 128;
-  c.height = 256;
+  c.width = 256;
+  c.height = 512;
   const ctx = c.getContext('2d');
   if (!ctx) return null;
 
-  ctx.fillStyle = '#1e293b';
-  ctx.fillRect(0, 0, 128, 256);
+  ctx.fillStyle = '#0f172a';
+  ctx.fillRect(0, 0, 256, 512);
 
-  for (let y = 10; y < 248; y += 10) {
+  for (let y = 12; y < 500; y += 14) {
     ctx.fillStyle = '#334155';
-    ctx.fillRect(0, y - 2, 128, 2);
-    for (let x = 6; x < 122; x += 12) {
-      const lit = ((x * 7 + y * 13) % 11) > 2;
-      ctx.fillStyle = lit ? '#bae6fd' : '#0f172a';
-      ctx.fillRect(x, y + 1, 7, 5);
+    ctx.fillRect(0, y - 2, 256, 2);
+    for (let x = 8; x < 248; x += 16) {
+      const hash = (x * 13 + y * 7) % 17;
+      ctx.fillStyle = hash > 11 ? '#e0f2fe' : hash > 4 ? '#38bdf8' : '#1e293b';
+      ctx.fillRect(x, y + 1, 10, 7);
     }
   }
   const tex = new THREE.CanvasTexture(c);
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
   tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
   return tex;
 }
 
-/** Spacious twilight cyber-campus ground with zoned rings and utility conduits */
+/** Spacious twilight cyber-campus ground with tiered plaza rings & reflective steel finish */
 export function createSystemGround(): THREE.Group {
   const group = new THREE.Group();
   group.name = 'systemGround';
 
   const ground = new THREE.Mesh(
-    new THREE.PlaneGeometry(1800, 1600),
-    new THREE.MeshStandardMaterial({ color: 0x060a14, roughness: 0.92, metalness: 0.1 }),
+    new THREE.PlaneGeometry(2000, 1800),
+    new THREE.MeshStandardMaterial({
+      color: 0x050811,
+      roughness: 0.35,
+      metalness: 0.72,
+    }),
   );
   ground.rotation.x = -Math.PI / 2;
   ground.receiveShadow = true;
   group.add(ground);
 
-  // Subtle architectural grid at spacious 32m cadence
-  const grid = new THREE.GridHelper(1280, 40, 0x172554, 0x0c152b);
-  grid.position.y = 0.05;
+  const grid = new THREE.GridHelper(1320, 44, 0x1d3566, 0x0b1326);
+  grid.position.y = 0.06;
   group.add(grid);
 
-  // Saeyon Citadel central plaza ring & disc
+  // Concentric Citadel command rings
   const plaza = new THREE.Mesh(
-    new THREE.CylinderGeometry(86, 88, 0.4, 48),
-    new THREE.MeshStandardMaterial({ color: 0x0b1326, roughness: 0.7, metalness: 0.2 }),
+    new THREE.CylinderGeometry(86, 89, 0.5, 64),
+    new THREE.MeshStandardMaterial({ color: 0x0c1528, roughness: 0.28, metalness: 0.75 }),
   );
-  plaza.position.set(0, 0.2, 0);
+  plaza.position.set(0, 0.25, 0);
   plaza.receiveShadow = true;
   group.add(plaza);
 
-  const plazaRing = new THREE.Mesh(
-    new THREE.RingGeometry(85, 86.8, 64),
-    new THREE.MeshBasicMaterial({ color: 0x38bdf8, side: THREE.DoubleSide, transparent: true, opacity: 0.55 }),
-  );
-  plazaRing.rotation.x = -Math.PI / 2;
-  plazaRing.position.y = 0.45;
-  group.add(plazaRing);
+  for (const [r1, r2, col, op] of [
+    [85.2, 86.4, 0x38bdf8, 0.75],
+    [58.0, 58.6, 0x1e40af, 0.55],
+    [22.0, 22.8, 0x22d3ee, 0.65],
+  ] as const) {
+    const r = new THREE.Mesh(
+      new THREE.RingGeometry(r1, r2, 64),
+      new THREE.MeshBasicMaterial({ color: col, side: THREE.DoubleSide, transparent: true, opacity: op }),
+    );
+    r.rotation.x = -Math.PI / 2;
+    r.position.y = 0.53;
+    group.add(r);
+  }
 
-  // Wide causeway promenade strips: Citadel <-> West Integrations, Citadel <-> South Utilities
-  const westBoulevard = new THREE.Mesh(
-    new THREE.BoxGeometry(210, 0.28, 18),
-    new THREE.MeshStandardMaterial({ color: 0x0f1b33, roughness: 0.8 }),
+  // Wide promenade strips linking Citadel <-> West Docks and South Utilities
+  const bridgeWest = new THREE.Mesh(
+    new THREE.BoxGeometry(220, 0.32, 16),
+    new THREE.MeshStandardMaterial({ color: 0x0f1a30, roughness: 0.35, metalness: 0.65 }),
   );
-  westBoulevard.position.set(-140, 0.16, 0);
-  group.add(westBoulevard);
+  bridgeWest.position.set(-145, 0.18, 0);
+  group.add(bridgeWest);
 
-  const southConduit = new THREE.Mesh(
-    new THREE.BoxGeometry(220, 0.28, 12),
-    new THREE.MeshStandardMaterial({ color: 0x0f1b33, roughness: 0.8 }),
+  const bridgeSouth = new THREE.Mesh(
+    new THREE.BoxGeometry(220, 0.32, 12),
+    new THREE.MeshStandardMaterial({ color: 0x0f1a30, roughness: 0.35, metalness: 0.65 }),
   );
-  southConduit.position.set(0, 0.16, 168);
-  group.add(southConduit);
+  bridgeSouth.position.set(0, 0.18, 168);
+  group.add(bridgeSouth);
 
-  // Power feeds from AWS & Cloudflare into Saeyon Citadel
-  const powerMatCf = new THREE.MeshBasicMaterial({ color: 0xf97316, transparent: true, opacity: 0.45 });
-  const powerMatAws = new THREE.MeshBasicMaterial({ color: 0xfbbf24, transparent: true, opacity: 0.45 });
-  const makeFeed = (x: number, mat: THREE.Material) => {
-    const start = new THREE.Vector3(x, 0.5, 168);
-    const end = new THREE.Vector3(x * 0.25, 0.5, 55);
+  // Subtle power feed beams from Cloudflare & AWS into Citadel
+  const makeFeed = (x: number, color: number) => {
+    const start = new THREE.Vector3(x, 0.6, 168);
+    const end = new THREE.Vector3(x * 0.28, 0.6, 56);
     const dir = new THREE.Vector3().subVectors(end, start);
-    const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.45, dir.length(), 8), mat);
+    const beam = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.45, 0.45, dir.length(), 8),
+      new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.65 }),
+    );
     beam.position.addVectors(start, end).multiplyScalar(0.5);
     beam.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize());
     group.add(beam);
   };
-  makeFeed(-95, powerMatCf);
-  makeFeed(95, powerMatAws);
+  makeFeed(-95, 0xf97316);
+  makeFeed(95, 0xfbbf24);
 
-  // Subtle starfield sky canopy
-  const starCount = 350;
+  // Crisp subtle starfield backdrop
+  const starCount = 400;
   const pos = new Float32Array(starCount * 3);
-  let seed = 99;
+  let seed = 107;
   const rand = () => {
     seed = (seed * 1664525 + 1013904223) >>> 0;
     return seed / 0xffffffff;
   };
   for (let i = 0; i < starCount; i++) {
     const theta = rand() * Math.PI * 2;
-    const phi = rand() * Math.PI * 0.42;
-    const r = 720 + rand() * 140;
+    const phi = rand() * Math.PI * 0.45;
+    const r = 740 + rand() * 140;
     pos[i * 3] = Math.cos(theta) * Math.cos(phi) * r;
-    pos[i * 3 + 1] = 100 + Math.sin(phi) * r;
+    pos[i * 3 + 1] = 110 + Math.sin(phi) * r;
     pos[i * 3 + 2] = Math.sin(theta) * Math.cos(phi) * r;
   }
   const starGeo = new THREE.BufferGeometry();
   starGeo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  group.add(new THREE.Points(starGeo, new THREE.PointsMaterial({ color: 0x93c5fd, size: 2.0, transparent: true, opacity: 0.55 })));
+  group.add(new THREE.Points(starGeo, new THREE.PointsMaterial({ color: 0xbae6fd, size: 2.1, transparent: true, opacity: 0.55 })));
 
   return group;
 }
 
 export interface AnimatedArchitecture {
   group: THREE.Group;
-  update: (elapsed: number) => void;
+  nodeCoords: Map<string, [number, number, number]>;
+  update: (elapsed: number, busyNodeIds: Set<string>) => void;
 }
 
-/** Build all crafted Saeyon Citadel, Integration, Repo, and Utility landmarks */
+/** Build crafted Saeyon Citadel, Integrations, Repo Shipyards, and Cloud Utilities */
 export function createSystemNodes(nodes: SystemNodeDef[]): AnimatedArchitecture {
   const group = new THREE.Group();
   group.name = 'systemNodes';
+  const nodeCoords = new Map<string, [number, number, number]>();
   const rotatingRings: THREE.Object3D[] = [];
+  const activeHalos = new Map<string, { mesh: THREE.Mesh; baseColor: number }>();
   const glassTex = createGlassTexture();
 
   for (const n of nodes) {
@@ -151,200 +165,275 @@ export function createSystemNodes(nodes: SystemNodeDef[]): AnimatedArchitecture 
     holder.userData = { nodeId: n.id, nodeKind: n.kind, label: n.label };
 
     const statusHex = STATUS_COLOR[n.status];
-    const plinthColor = n.zone === 'citadel' ? 0x16223b : 0x0f172a;
+    const plinthColor = n.zone === 'citadel' ? 0x132038 : 0x0e1729;
 
-    // Ground pedestal with subtle glowing trim
+    const rPlinth = n.kind === 'command-spire' ? 15 : 11.5;
     const plinth = new THREE.Mesh(
-      new THREE.CylinderGeometry(n.kind === 'command-spire' ? 14 : 11, n.kind === 'command-spire' ? 15.5 : 12.5, 1.4, 8),
-      new THREE.MeshStandardMaterial({ color: plinthColor, roughness: 0.5, metalness: 0.3 }),
+      new THREE.CylinderGeometry(rPlinth, rPlinth + 1.8, 1.6, 8),
+      new THREE.MeshStandardMaterial({ color: plinthColor, roughness: 0.28, metalness: 0.72 }),
     );
-    plinth.position.y = 0.7;
+    plinth.position.y = 0.8;
     plinth.receiveShadow = true;
     holder.add(plinth);
 
-    const ring = new THREE.Mesh(
-      new THREE.RingGeometry(n.kind === 'command-spire' ? 14.5 : 11.5, n.kind === 'command-spire' ? 15.5 : 12.3, 32),
-      new THREE.MeshBasicMaterial({ color: statusHex, side: THREE.DoubleSide, transparent: true, opacity: 0.75 }),
-    );
-    ring.rotation.x = -Math.PI / 2;
-    ring.position.y = 1.45;
-    holder.add(ring);
+    const haloMat = new THREE.MeshBasicMaterial({
+      color: statusHex,
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.7,
+    });
+    const halo = new THREE.Mesh(new THREE.RingGeometry(rPlinth + 0.6, rPlinth + 1.7, 36), haloMat);
+    halo.rotation.x = -Math.PI / 2;
+    halo.position.y = 1.65;
+    holder.add(halo);
+    activeHalos.set(n.id, { mesh: halo, baseColor: statusHex });
 
-    let labelY = 24;
+    let dockY = 12;
+    let labelY = 26;
 
     switch (n.kind) {
       case 'command-spire': {
-        const lower = new THREE.Mesh(
-          new THREE.CylinderGeometry(6.5, 9, 24, 8),
-          new THREE.MeshStandardMaterial({ color: 0x38bdf8, map: glassTex ?? undefined, emissive: 0x0284c7, emissiveIntensity: 0.35, roughness: 0.25, metalness: 0.4 }),
-        );
-        lower.position.y = 13;
-        lower.castShadow = true;
-        holder.add(lower);
+        const coreMat = new THREE.MeshStandardMaterial({
+          color: 0x1e3a5f,
+          map: glassTex ?? undefined,
+          roughness: 0.18,
+          metalness: 0.82,
+        });
+        const base = new THREE.Mesh(new THREE.CylinderGeometry(7.2, 10, 22, 8), coreMat);
+        base.position.y = 12.6;
+        base.castShadow = true;
+        holder.add(base);
 
-        const upper = new THREE.Mesh(
-          new THREE.CylinderGeometry(3.2, 5.8, 22, 8),
-          new THREE.MeshStandardMaterial({ color: 0x7dd3fc, emissive: 0x38bdf8, emissiveIntensity: 0.45, roughness: 0.2, metalness: 0.5 }),
+        const mid = new THREE.Mesh(
+          new THREE.CylinderGeometry(4.2, 6.4, 20, 8),
+          new THREE.MeshStandardMaterial({ color: 0x38bdf8, map: glassTex ?? undefined, roughness: 0.15, metalness: 0.85 }),
         );
-        upper.position.y = 35;
-        upper.castShadow = true;
-        holder.add(upper);
+        mid.position.y = 33;
+        mid.castShadow = true;
+        holder.add(mid);
 
-        const antenna = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.25, 0.7, 12, 8),
-          new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0x22d3ee, emissiveIntensity: 1.0 }),
+        // Glowing HDR structural collar + dual telemetry rings
+        const collar = new THREE.Mesh(
+          new THREE.CylinderGeometry(4.7, 4.7, 1.4, 16),
+          new THREE.MeshBasicMaterial({ color: 0x38bdf8 }),
         );
-        antenna.position.y = 52;
-        holder.add(antenna);
+        collar.position.y = 23.5;
+        holder.add(collar);
 
-        const halo = new THREE.Mesh(
-          new THREE.TorusGeometry(8.5, 0.35, 8, 32),
-          new THREE.MeshStandardMaterial({ color: 0x22d3ee, emissive: 0x22d3ee, emissiveIntensity: 0.95 }),
+        const spire = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.2, 0.7, 14, 8),
+          new THREE.MeshBasicMaterial({ color: 0x7dd3fc }),
         );
-        halo.rotation.x = Math.PI / 2;
-        halo.position.y = 38;
-        holder.add(halo);
-        rotatingRings.push(halo);
+        spire.position.y = 50;
+        holder.add(spire);
+
+        const ring1 = new THREE.Mesh(
+          new THREE.TorusGeometry(9.5, 0.35, 8, 36),
+          new THREE.MeshBasicMaterial({ color: 0x22d3ee }),
+        );
+        ring1.rotation.x = Math.PI / 2.3;
+        ring1.position.y = 36;
+        holder.add(ring1);
+        rotatingRings.push(ring1);
+
+        const ring2 = new THREE.Mesh(
+          new THREE.TorusGeometry(7.2, 0.25, 8, 36),
+          new THREE.MeshBasicMaterial({ color: 0xa5b4fc }),
+        );
+        ring2.rotation.x = -Math.PI / 2.5;
+        ring2.position.y = 40;
+        holder.add(ring2);
+        rotatingRings.push(ring2);
+
+        dockY = 22;
         labelY = 64;
         break;
       }
 
       case 'planner-dome': {
         const dome = new THREE.Mesh(
-          new THREE.SphereGeometry(10, 20, 14, 0, Math.PI * 2, 0, Math.PI / 2),
-          new THREE.MeshStandardMaterial({ color: 0x6366f1, emissive: 0x4f46e5, emissiveIntensity: 0.4, roughness: 0.25, metalness: 0.35 }),
+          new THREE.SphereGeometry(10.5, 24, 16, 0, Math.PI * 2, 0, Math.PI / 2),
+          new THREE.MeshStandardMaterial({ color: 0x4f46e5, roughness: 0.18, metalness: 0.78 }),
         );
-        dome.position.y = 1.4;
+        dome.position.y = 1.6;
         dome.castShadow = true;
         holder.add(dome);
 
-        const crown = new THREE.Mesh(
-          new THREE.TorusGeometry(10.5, 0.4, 8, 32),
-          new THREE.MeshStandardMaterial({ color: 0xa5b4fc, emissive: 0x818cf8, emissiveIntensity: 0.8 }),
+        // Glowing meridian ribs
+        const eq = new THREE.Mesh(
+          new THREE.TorusGeometry(10.8, 0.38, 8, 36),
+          new THREE.MeshBasicMaterial({ color: 0x818cf8 }),
         );
-        crown.rotation.x = Math.PI / 2;
-        crown.position.y = 5;
-        holder.add(crown);
-        rotatingRings.push(crown);
-        labelY = 21;
+        eq.rotation.x = Math.PI / 2;
+        eq.position.y = 4.2;
+        holder.add(eq);
+        rotatingRings.push(eq);
+
+        const apex = new THREE.Mesh(
+          new THREE.OctahedronGeometry(2.2, 0),
+          new THREE.MeshBasicMaterial({ color: 0xc7d2fe }),
+        );
+        apex.position.y = 14.5;
+        holder.add(apex);
+        rotatingRings.push(apex);
+
+        dockY = 14;
+        labelY = 22;
         break;
       }
 
       case 'worker-bay': {
-        const tierColor = n.hiredAssignment?.tier === 'complex' ? 0xf59e0b : n.hiredAssignment?.tier === 'standard' ? 0x38bdf8 : 0x10f98c;
-        const body = new THREE.Mesh(
-          new THREE.BoxGeometry(16, 10, 14),
-          new THREE.MeshStandardMaterial({ color: 0x1e293b, emissive: tierColor, emissiveIntensity: 0.22, roughness: 0.4, metalness: 0.35 }),
+        const tierColor =
+          n.hiredAssignment?.tier === 'complex'
+            ? 0xf59e0b
+            : n.hiredAssignment?.tier === 'standard'
+              ? 0x38bdf8
+              : 0x10f98c;
+        const hull = new THREE.Mesh(
+          new THREE.BoxGeometry(17, 9, 15),
+          new THREE.MeshStandardMaterial({ color: 0x162238, roughness: 0.32, metalness: 0.78 }),
         );
-        body.position.y = 6.4;
-        body.castShadow = true;
-        holder.add(body);
+        hull.position.y = 6.1;
+        hull.castShadow = true;
+        holder.add(hull);
 
-        const skylight = new THREE.Mesh(
-          new THREE.BoxGeometry(12, 2.2, 8),
-          new THREE.MeshStandardMaterial({ color: tierColor, emissive: tierColor, emissiveIntensity: 0.75 }),
+        // Upper architectural glass truss + glowing neon frame strip
+        const roof = new THREE.Mesh(
+          new THREE.BoxGeometry(13, 3.2, 10),
+          new THREE.MeshStandardMaterial({ color: 0x1e293b, map: glassTex ?? undefined, roughness: 0.2, metalness: 0.8 }),
         );
-        skylight.position.y = 12.2;
-        holder.add(skylight);
+        roof.position.y = 12.2;
+        holder.add(roof);
+
+        const trim = new THREE.Mesh(
+          new THREE.BoxGeometry(17.4, 0.65, 15.4),
+          new THREE.MeshBasicMaterial({ color: tierColor }),
+        );
+        trim.position.y = 10.7;
+        holder.add(trim);
+
+        dockY = 13;
         labelY = 22;
         break;
       }
 
       case 'kaavalan-tower': {
         const shaft = new THREE.Mesh(
-          new THREE.CylinderGeometry(2.6, 4.5, 28, 8),
-          new THREE.MeshStandardMaterial({ color: 0x0f172a, emissive: statusHex, emissiveIntensity: 0.35, roughness: 0.3 }),
+          new THREE.CylinderGeometry(2.8, 4.8, 28, 8),
+          new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.25, metalness: 0.82 }),
         );
-        shaft.position.y = 15.4;
+        shaft.position.y = 15.6;
         shaft.castShadow = true;
         holder.add(shaft);
 
-        const radarGroup = new THREE.Group();
-        radarGroup.position.y = 31;
-        const head = new THREE.Mesh(
-          new THREE.SphereGeometry(2.4, 12, 10),
-          new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: statusHex, emissiveIntensity: 1.0 }),
+        const band = new THREE.Mesh(
+          new THREE.CylinderGeometry(3.4, 3.6, 1.2, 16),
+          new THREE.MeshBasicMaterial({ color: statusHex }),
         );
-        radarGroup.add(head);
+        band.position.y = 26;
+        holder.add(band);
 
-        const sweepBeam = new THREE.Mesh(
-          new THREE.ConeGeometry(7, 18, 12, 1, true),
-          new THREE.MeshBasicMaterial({ color: statusHex, transparent: true, opacity: 0.18, side: THREE.DoubleSide }),
+        const radarGroup = new THREE.Group();
+        radarGroup.position.y = 31.5;
+        radarGroup.add(new THREE.Mesh(new THREE.SphereGeometry(2.4, 12, 10), new THREE.MeshBasicMaterial({ color: statusHex })));
+
+        const sweep = new THREE.Mesh(
+          new THREE.ConeGeometry(8, 22, 14, 1, true),
+          new THREE.MeshBasicMaterial({ color: statusHex, transparent: true, opacity: 0.16, side: THREE.DoubleSide }),
         );
-        sweepBeam.rotation.z = Math.PI / 2;
-        sweepBeam.position.x = 9;
-        radarGroup.add(sweepBeam);
+        sweep.rotation.z = Math.PI / 2;
+        sweep.position.x = 11;
+        radarGroup.add(sweep);
         holder.add(radarGroup);
         rotatingRings.push(radarGroup);
+
+        dockY = 24;
         labelY = 40;
         break;
       }
 
       case 'reviewer-gate': {
-        const archMat = new THREE.MeshStandardMaterial({ color: 0x22d3ee, emissive: 0x0ea5e9, emissiveIntensity: 0.45, roughness: 0.3 });
-        const leftPillar = new THREE.Mesh(new THREE.BoxGeometry(3.2, 22, 3.2), archMat);
-        leftPillar.position.set(0, 12.4, -8);
-        const rightPillar = new THREE.Mesh(new THREE.BoxGeometry(3.2, 22, 3.2), archMat);
-        rightPillar.position.set(0, 12.4, 8);
-        const span = new THREE.Mesh(new THREE.BoxGeometry(3.8, 3.2, 20), archMat);
-        span.position.set(0, 23, 0);
-        holder.add(leftPillar, rightPillar, span);
-        labelY = 32;
+        const pillarMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.3, metalness: 0.8 });
+        const neonMat = new THREE.MeshBasicMaterial({ color: 0x22d3ee });
+
+        const left = new THREE.Mesh(new THREE.BoxGeometry(3.4, 24, 3.4), pillarMat);
+        left.position.set(0, 13.6, -9);
+        const right = new THREE.Mesh(new THREE.BoxGeometry(3.4, 24, 3.4), pillarMat);
+        right.position.set(0, 13.6, 9);
+        const beam = new THREE.Mesh(new THREE.BoxGeometry(4.2, 3.4, 22), pillarMat);
+        beam.position.set(0, 24.5, 0);
+        const scanBar = new THREE.Mesh(new THREE.BoxGeometry(1.2, 1.2, 16), neonMat);
+        scanBar.position.set(0, 22, 0);
+
+        holder.add(left, right, beam, scanBar);
+        dockY = 14;
+        labelY = 33;
         break;
       }
 
       case 'memory-vault': {
         const crystal = new THREE.Mesh(
-          new THREE.OctahedronGeometry(7.5, 0),
-          new THREE.MeshStandardMaterial({ color: 0x60a5fa, emissive: 0x3b82f6, emissiveIntensity: 0.65, roughness: 0.15, metalness: 0.6 }),
+          new THREE.OctahedronGeometry(7.2, 0),
+          new THREE.MeshStandardMaterial({ color: 0x3b82f6, emissive: 0x2563eb, emissiveIntensity: 0.7, roughness: 0.12, metalness: 0.88 }),
         );
-        crystal.position.y = 11.5;
+        crystal.position.y = 12;
         holder.add(crystal);
         rotatingRings.push(crystal);
+
+        const cage = new THREE.Mesh(
+          new THREE.TorusGeometry(9.2, 0.28, 8, 32),
+          new THREE.MeshBasicMaterial({ color: 0x60a5fa }),
+        );
+        cage.rotation.x = Math.PI / 2;
+        cage.position.y = 12;
+        holder.add(cage);
+
+        dockY = 12;
         labelY = 26;
         break;
       }
 
       case 'repo-dock': {
-        const dock = new THREE.Mesh(
-          new THREE.BoxGeometry(18, 4.5, 11),
-          new THREE.MeshStandardMaterial({ color: 0x1e293b, emissive: statusHex, emissiveIntensity: 0.25 }),
+        const hull = new THREE.Mesh(
+          new THREE.BoxGeometry(18, 5, 11),
+          new THREE.MeshStandardMaterial({ color: 0x162238, roughness: 0.35, metalness: 0.7 }),
         );
-        dock.position.y = 3.6;
-        holder.add(dock);
+        hull.position.y = 4.1;
+        holder.add(hull);
 
         const mast = new THREE.Mesh(
           new THREE.BoxGeometry(1.4, 15, 1.4),
-          new THREE.MeshStandardMaterial({ color: 0xf59e0b, emissive: 0xd97706, emissiveIntensity: 0.4 }),
+          new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.3, metalness: 0.6 }),
         );
-        mast.position.set(-5, 12, 0);
-        const arm = new THREE.Mesh(
-          new THREE.BoxGeometry(12, 1.2, 1.2),
-          new THREE.MeshStandardMaterial({ color: 0xfbbf24, emissive: 0xf59e0b, emissiveIntensity: 0.5 }),
-        );
-        arm.position.set(0, 19, 0);
+        mast.position.set(-5, 13, 0);
+        const arm = new THREE.Mesh(new THREE.BoxGeometry(13, 1.2, 1.2), new THREE.MeshBasicMaterial({ color: 0xfbbf24 }));
+        arm.position.set(0.5, 20, 0);
         holder.add(mast, arm);
-        labelY = 25;
+
+        dockY = 10;
+        labelY = 26;
         break;
       }
 
       case 'aws-facility': {
-        const reactor1 = new THREE.Mesh(
+        const ecs = new THREE.Mesh(
           new THREE.BoxGeometry(11, 22, 11),
-          new THREE.MeshStandardMaterial({ color: 0xf59e0b, emissive: 0xb45309, emissiveIntensity: 0.35 }),
+          new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.28, metalness: 0.7 }),
         );
-        reactor1.position.set(-8, 12.4, -4);
+        ecs.position.set(-8, 12.6, -4);
         const rds = new THREE.Mesh(
-          new THREE.CylinderGeometry(5, 5, 15, 16),
-          new THREE.MeshStandardMaterial({ color: 0x60a5fa, emissive: 0x2563eb, emissiveIntensity: 0.4 }),
+          new THREE.CylinderGeometry(5, 5, 16, 18),
+          new THREE.MeshStandardMaterial({ color: 0x3b82f6, roughness: 0.25, metalness: 0.75 }),
         );
-        rds.position.set(8, 8.9, -4);
+        rds.position.set(8, 9.6, -4);
         const s3 = new THREE.Mesh(
-          new THREE.CylinderGeometry(4, 4, 18, 14),
-          new THREE.MeshStandardMaterial({ color: 0x34d399, emissive: 0x059669, emissiveIntensity: 0.35 }),
+          new THREE.CylinderGeometry(4, 4, 18, 16),
+          new THREE.MeshStandardMaterial({ color: 0x10b981, roughness: 0.25, metalness: 0.7 }),
         );
-        s3.position.set(0, 10.4, 8);
-        holder.add(reactor1, rds, s3);
+        s3.position.set(0, 10.6, 8);
+        holder.add(ecs, rds, s3);
+
+        dockY = 16;
         labelY = 30;
         break;
       }
@@ -352,21 +441,24 @@ export function createSystemNodes(nodes: SystemNodeDef[]): AnimatedArchitecture 
       case 'cf-facility': {
         const tower = new THREE.Mesh(
           new THREE.BoxGeometry(9, 28, 9),
-          new THREE.MeshStandardMaterial({ color: 0xf97316, emissive: 0xea580c, emissiveIntensity: 0.45 }),
+          new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.28, metalness: 0.72 }),
         );
-        tower.position.set(-6, 15.4, 0);
-        const lighthouse = new THREE.Mesh(
+        tower.position.set(-6, 15.6, 0);
+        const beacon = new THREE.Mesh(
           new THREE.CylinderGeometry(2.4, 3.8, 22, 12),
-          new THREE.MeshStandardMaterial({ color: 0xfacc15, emissive: 0xf59e0b, emissiveIntensity: 0.6 }),
+          new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.22, metalness: 0.7 }),
         );
-        lighthouse.position.set(7, 12.4, 2);
-        holder.add(tower, lighthouse);
-        labelY = 36;
+        beacon.position.set(7, 12.6, 2);
+        const tip = new THREE.Mesh(new THREE.SphereGeometry(2.1, 12, 10), new THREE.MeshBasicMaterial({ color: 0xfde047 }));
+        tip.position.set(7, 24.5, 2);
+        holder.add(tower, beacon, tip);
+
+        dockY = 16;
+        labelY = 35;
         break;
       }
 
       default: {
-        // Integration terminals (Mail, Calendar, Docs, News)
         const accent =
           n.kind === 'integration-mail'
             ? 0x38bdf8
@@ -376,24 +468,32 @@ export function createSystemNodes(nodes: SystemNodeDef[]): AnimatedArchitecture 
                 ? 0xc084fc
                 : 0xfbbf24;
         const pavilion = new THREE.Mesh(
-          new THREE.CylinderGeometry(6.5, 8.2, 14, 6),
-          new THREE.MeshStandardMaterial({ color: 0x1e293b, map: glassTex ?? undefined, emissive: accent, emissiveIntensity: 0.38, roughness: 0.3 }),
+          new THREE.CylinderGeometry(6.8, 8.6, 14, 6),
+          new THREE.MeshStandardMaterial({ color: 0x162238, map: glassTex ?? undefined, roughness: 0.2, metalness: 0.8 }),
         );
-        pavilion.position.y = 8.4;
+        pavilion.position.y = 8.6;
         pavilion.castShadow = true;
         holder.add(pavilion);
 
-        const beacon = new THREE.Mesh(
-          new THREE.OctahedronGeometry(2.6, 0),
-          new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: accent, emissiveIntensity: 1.0 }),
+        const collar = new THREE.Mesh(
+          new THREE.CylinderGeometry(7.0, 7.0, 0.7, 6),
+          new THREE.MeshBasicMaterial({ color: accent }),
         );
-        beacon.position.y = 18.5;
-        holder.add(beacon);
-        rotatingRings.push(beacon);
-        labelY = 26;
+        collar.position.y = 15.6;
+        holder.add(collar);
+
+        const crystal = new THREE.Mesh(new THREE.OctahedronGeometry(2.4, 0), new THREE.MeshBasicMaterial({ color: accent }));
+        crystal.position.y = 20;
+        holder.add(crystal);
+        rotatingRings.push(crystal);
+
+        dockY = 14;
+        labelY = 27;
         break;
       }
     }
+
+    nodeCoords.set(n.id, [n.x, dockY, n.z]);
 
     const shortLabel = n.label.replace(/^NichuSPN\/|^aazhi-dev\//, '');
     const labelColor =
@@ -404,7 +504,7 @@ export function createSystemNodes(nodes: SystemNodeDef[]): AnimatedArchitecture 
           : n.zone === 'repos'
             ? '#34d399'
             : '#a5b4fc';
-    const sprite = createFloatingLabel(shortLabel, labelColor, 0.72);
+    const sprite = createFloatingLabel(shortLabel, labelColor, 0.68);
     if (sprite) {
       sprite.position.set(0, labelY, 0);
       holder.add(sprite);
@@ -413,20 +513,30 @@ export function createSystemNodes(nodes: SystemNodeDef[]): AnimatedArchitecture 
     group.add(holder);
   }
 
-  function update(elapsed: number) {
+  function update(elapsed: number, busyNodeIds: Set<string>) {
     for (let i = 0; i < rotatingRings.length; i++) {
-      const obj = rotatingRings[i];
-      obj.rotation.y = elapsed * (i % 2 === 0 ? 0.55 : -0.4);
+      rotatingRings[i].rotation.y = elapsed * (i % 2 === 0 ? 0.6 : -0.45);
+    }
+    for (const [id, entry] of activeHalos.entries()) {
+      const busy = busyNodeIds.has(id);
+      const pulse = busy ? 0.8 + 0.25 * Math.sin(elapsed * 6) : 0.45;
+      (entry.mesh.material as THREE.MeshBasicMaterial).opacity = pulse;
+      const scale = busy ? 1.06 + 0.04 * Math.sin(elapsed * 6) : 1.0;
+      entry.mesh.scale.set(scale, scale, 1);
     }
   }
 
-  return { group, update };
+  return { group, nodeCoords, update };
 }
 
-/** Build the 9 OpenRouter Provider Guild Towers on the East Waterfront */
-export function createProviderGuilds(guilds: ProviderGuildDef[]): THREE.Group {
+/** Build the 9 East Waterfront Provider Guild Towers with architectural glass & neon fins */
+export function createProviderGuilds(guilds: ProviderGuildDef[]): {
+  group: THREE.Group;
+  guildCoords: Map<string, [number, number, number]>;
+} {
   const group = new THREE.Group();
   group.name = 'providerGuilds';
+  const guildCoords = new Map<string, [number, number, number]>();
   const glassTex = createGlassTexture();
 
   for (const g of guilds) {
@@ -436,65 +546,173 @@ export function createProviderGuilds(guilds: ProviderGuildDef[]): THREE.Group {
 
     const accentNum = Number.parseInt(g.accentHex.slice(1), 16);
     const hasHired = g.hiredRoles.length > 0;
-    // Graceful architectural proportion by catalog depth
-    const height = Math.max(24, Math.min(62, 22 + Math.sqrt(Math.max(1, g.models.length)) * 4.5));
+    const height = Math.max(26, Math.min(64, 24 + Math.sqrt(Math.max(1, g.models.length)) * 4.4));
 
-    // Grand octagonal podium
     const podium = new THREE.Mesh(
-      new THREE.CylinderGeometry(14, 16, 3.2, 8),
-      new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.45, metalness: 0.3 }),
+      new THREE.CylinderGeometry(14.5, 16.5, 3.2, 8),
+      new THREE.MeshStandardMaterial({ color: 0x0e172a, roughness: 0.3, metalness: 0.78 }),
     );
     podium.position.y = 1.6;
     holder.add(podium);
 
-    // Main sculpted glass guild shaft
+    // Sculpted glass tower shaft
     const shaft = new THREE.Mesh(
       new THREE.BoxGeometry(14, height, 14),
       new THREE.MeshStandardMaterial({
         color: accentNum,
         map: glassTex ?? undefined,
-        emissive: accentNum,
-        emissiveIntensity: hasHired ? 0.45 : 0.22,
-        roughness: 0.28,
-        metalness: 0.35,
+        roughness: 0.16,
+        metalness: 0.82,
       }),
     );
     shaft.position.y = 3.2 + height / 2;
     shaft.castShadow = true;
     holder.add(shaft);
 
-    // Penthouse tier
-    const crown = new THREE.Mesh(
-      new THREE.BoxGeometry(9.5, 6, 9.5),
-      new THREE.MeshStandardMaterial({
-        color: 0xffffff,
-        emissive: accentNum,
-        emissiveIntensity: hasHired ? 0.9 : 0.4,
-      }),
-    );
-    crown.position.y = 3.2 + height + 3;
-    holder.add(crown);
+    // Neon corner architectural edge ribs for clean UnrealBloom silhouette
+    const finGeo = new THREE.BoxGeometry(0.55, height, 0.55);
+    const finMat = new THREE.MeshBasicMaterial({ color: accentNum });
+    for (const [fx, fz] of [
+      [-7.1, -7.1],
+      [7.1, -7.1],
+      [-7.1, 7.1],
+      [7.1, 7.1],
+    ]) {
+      const fin = new THREE.Mesh(finGeo, finMat);
+      fin.position.set(fx, 3.2 + height / 2, fz);
+      holder.add(fin);
+    }
 
-    // Glowing waterfront base halo (gold/emerald pulse ring if Saeyon hires from this guild)
+    // Offset stepped penthouse spire
+    const penthouse = new THREE.Mesh(
+      new THREE.BoxGeometry(9.2, 7, 9.2),
+      new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.2, metalness: 0.85 }),
+    );
+    penthouse.position.y = 3.2 + height + 3.5;
+    holder.add(penthouse);
+
+    const roofRing = new THREE.Mesh(
+      new THREE.BoxGeometry(9.8, 0.9, 9.8),
+      new THREE.MeshBasicMaterial({ color: hasHired ? 0x10f98c : accentNum }),
+    );
+    roofRing.position.y = 3.2 + height + 7.2;
+    holder.add(roofRing);
+
     const halo = new THREE.Mesh(
-      new THREE.RingGeometry(15.8, 17.4, 32),
+      new THREE.RingGeometry(16, 17.5, 36),
       new THREE.MeshBasicMaterial({
         color: hasHired ? 0x10f98c : accentNum,
         side: THREE.DoubleSide,
         transparent: true,
-        opacity: hasHired ? 0.85 : 0.45,
+        opacity: hasHired ? 0.8 : 0.35,
       }),
     );
     halo.rotation.x = -Math.PI / 2;
-    halo.position.y = 0.4;
+    halo.position.y = 0.45;
     holder.add(halo);
 
-    const badgeText = hasHired
-      ? `${g.name} · ${g.models.length} ★`
-      : `${g.name} · ${g.models.length}`;
-    const label = createFloatingLabel(badgeText, hasHired ? '#10f98c' : g.accentHex, 0.82);
+    guildCoords.set(g.id, [g.x, height * 0.55, g.z]);
+
+    const badgeText = hasHired ? `${g.name} · ${g.models.length} ★` : `${g.name} · ${g.models.length}`;
+    const label = createFloatingLabel(badgeText, hasHired ? '#10f98c' : g.accentHex, 0.78);
     if (label) {
-      label.position.set(0, height + 16, 0);
+      label.position.set(0, height + 18, 0);
+      holder.add(label);
+    }
+
+    group.add(holder);
+  }
+
+  return { group, guildCoords };
+}
+
+/** Faint static hiring lease arcs showing structural role -> provider wiring */
+export function createHiringCables(cables: HiringCableDef[]): THREE.Group {
+  const group = new THREE.Group();
+  group.name = 'hiringCables';
+
+  for (const c of cables) {
+    const start = new THREE.Vector3(...c.fromPos);
+    const end = new THREE.Vector3(...c.toPos);
+    const mid = new THREE.Vector3().addVectors(start, end).multiplyScalar(0.5);
+    mid.y += c.isFallback ? 8 : 14;
+
+    const curve = new THREE.CatmullRomCurve3([start, mid, end]);
+    const colorNum = Number.parseInt(c.accentHex.slice(1), 16);
+
+    const tube = new THREE.Mesh(
+      new THREE.TubeGeometry(curve, 24, c.isFallback ? 0.08 : 0.16, 6, false),
+      new THREE.MeshBasicMaterial({
+        color: colorNum,
+        transparent: true,
+        opacity: c.isFallback ? 0.1 : 0.22,
+      }),
+    );
+    group.add(tube);
+  }
+
+  return group;
+}
+
+export interface RackSummaryInput {
+  readyCount: number;
+  reviewCount: number;
+  doneCount: number;
+  failedCount: number;
+}
+
+/** 3D Express Warehouse-style Backlog Queue Racks along the Citadel south-west apron */
+export function createBacklogWarehouse(racks: RackSummaryInput): THREE.Group {
+  const group = new THREE.Group();
+  group.name = 'backlogWarehouse';
+
+  const specs: Array<{ id: string; label: string; count: number; color: number; hex: string; x: number; z: number }> = [
+    { id: 'rack-ready', label: `READY RACK (${racks.readyCount})`, count: racks.readyCount, color: 0x38bdf8, hex: '#38bdf8', x: -54, z: 76 },
+    { id: 'rack-review', label: `PR REVIEW (${racks.reviewCount})`, count: racks.reviewCount, color: 0xf59e0b, hex: '#f59e0b', x: -18, z: 76 },
+    { id: 'rack-done', label: `DONE VAULT (${racks.doneCount})`, count: racks.doneCount, color: 0x10f98c, hex: '#10f98c', x: 18, z: 76 },
+    { id: 'rack-failed', label: `FAILED (${racks.failedCount})`, count: racks.failedCount, color: 0xf43f5e, hex: '#f43f5e', x: 54, z: 76 },
+  ];
+
+  const steelMat = new THREE.MeshStandardMaterial({ color: 0x162238, roughness: 0.3, metalness: 0.8 });
+
+  for (const s of specs) {
+    const holder = new THREE.Group();
+    holder.position.set(s.x, 0, s.z);
+    holder.userData = { nodeId: 'memory-vault', label: s.label };
+
+    // Warehouse bay base pad
+    const pad = new THREE.Mesh(new THREE.BoxGeometry(24, 0.8, 14), steelMat);
+    pad.position.y = 0.4;
+    pad.receiveShadow = true;
+    holder.add(pad);
+
+    // Subtle colored perimeter frame
+    const edge = new THREE.Mesh(
+      new THREE.BoxGeometry(24.4, 0.3, 14.4),
+      new THREE.MeshBasicMaterial({ color: s.color, transparent: true, opacity: s.count > 0 ? 0.85 : 0.25 }),
+    );
+    edge.position.y = 0.85;
+    holder.add(edge);
+
+    // Stack tactile 3D beveled containers representing queued tasks
+    const visibleCrates = Math.min(8, Math.max(0, s.count));
+    const crateMat = new THREE.MeshStandardMaterial({
+      color: s.color,
+      roughness: 0.28,
+      metalness: 0.55,
+    });
+    for (let i = 0; i < visibleCrates; i++) {
+      const col = i % 4;
+      const layer = Math.floor(i / 4);
+      const crate = new THREE.Mesh(new THREE.BoxGeometry(4.2, 3.2, 4.2), crateMat);
+      crate.position.set(-7.5 + col * 5, 2.5 + layer * 3.5, 0);
+      crate.castShadow = true;
+      holder.add(crate);
+    }
+
+    const label = createFloatingLabel(s.label, s.hex, 0.55);
+    if (label) {
+      label.position.set(0, 12.5, 0);
       holder.add(label);
     }
 
@@ -502,54 +720,4 @@ export function createProviderGuilds(guilds: ProviderGuildDef[]): THREE.Group {
   }
 
   return group;
-}
-
-/** Smooth curved hiring lease arcs from Saeyon Roles -> Provider Guilds + gliding packets */
-export function createHiringCables(cables: HiringCableDef[]): {
-  group: THREE.Group;
-  update: (elapsed: number) => void;
-} {
-  const group = new THREE.Group();
-  group.name = 'hiringCables';
-
-  const packets: Array<{ mesh: THREE.Mesh; curve: THREE.CatmullRomCurve3; offset: number }> = [];
-
-  for (let i = 0; i < cables.length; i++) {
-    const c = cables[i];
-    const start = new THREE.Vector3(...c.fromPos);
-    const end = new THREE.Vector3(...c.toPos);
-    const mid = new THREE.Vector3().addVectors(start, end).multiplyScalar(0.5);
-    mid.y += c.isFallback ? 12 : 24;
-
-    const curve = new THREE.CatmullRomCurve3([start, mid, end]);
-    const colorNum = Number.parseInt(c.accentHex.slice(1), 16);
-
-    const tube = new THREE.Mesh(
-      new THREE.TubeGeometry(curve, 24, c.isFallback ? 0.16 : 0.36, 6, false),
-      new THREE.MeshBasicMaterial({
-        color: colorNum,
-        transparent: true,
-        opacity: c.isFallback ? 0.25 : 0.8,
-      }),
-    );
-    group.add(tube);
-
-    if (!c.isFallback) {
-      const pkt = new THREE.Mesh(
-        new THREE.SphereGeometry(0.95, 10, 8),
-        new THREE.MeshBasicMaterial({ color: 0xffffff }),
-      );
-      group.add(pkt);
-      packets.push({ mesh: pkt, curve, offset: (i * 0.23) % 1 });
-    }
-  }
-
-  function update(elapsed: number) {
-    for (const p of packets) {
-      const t = (elapsed * 0.18 + p.offset) % 1;
-      p.curve.getPointAt(t, p.mesh.position);
-    }
-  }
-
-  return { group, update };
 }

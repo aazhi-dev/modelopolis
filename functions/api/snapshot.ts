@@ -50,6 +50,30 @@ export const SAMPLE_SAEYON = {
     { id: 'sample-or', name: 'OpenRouter Exchange', cadence: 'Daily 09:00' },
   ],
   budget: { monthlyLimitUsd: 50, spendUsd: 12.4, currency: 'USD' },
+  backlog: {
+    maxParallelWorkers: 3,
+    plannerActive: false,
+    queues: {
+      ready: [
+        { key: 'saeyon__012', title: 'Audit weekly OpenRouter watch diff', roleTier: 'routine', modelId: 'deepseek/deepseek-chat', status: 'ready' },
+        { key: 'modelopolis__009', title: 'Add S3 backup health widget', roleTier: 'standard', modelId: 'anthropic/claude-sonnet-4', status: 'ready' },
+      ],
+      in_progress: [],
+      needs_review: [
+        { key: 'modelopolis__008', title: 'Parallel worker track telemetry', roleTier: 'complex', modelId: 'anthropic/claude-opus-4', status: 'needs_review' },
+      ],
+      done: [
+        { key: 'modelopolis__005', title: 'Three.js city renderer & HUD', roleTier: 'standard', modelId: 'anthropic/claude-sonnet-4', status: 'done' },
+        { key: 'modelopolis__004', title: 'Collision & stagger engine', roleTier: 'standard', modelId: 'anthropic/claude-sonnet-4', status: 'done' },
+      ],
+      failed: [],
+    },
+  },
+  kaavalan: {
+    enabled: true,
+    status: 'healthy',
+    lastCheckSummary: 'All queues clean; 0 stale tasks',
+  },
 };
 
 interface CacheEntry {
@@ -66,7 +90,14 @@ export interface CitySnapshot {
     totalCount: number;
     models: OpenRouterCatalogModel[];
   };
-  saeyon: { source: 'live' | 'demo'; agents: unknown; schedules: unknown; budget: unknown };
+  saeyon: {
+    source: 'live' | 'demo';
+    agents: unknown;
+    schedules: unknown;
+    budget: unknown;
+    backlog?: unknown;
+    kaavalan?: unknown;
+  };
   cloudflare: {
     source: 'live' | 'demo';
     inputs: CloudflareInputs;
@@ -112,13 +143,15 @@ async function fetchSaeyon(env: SnapshotEnv): Promise<CitySnapshot['saeyon']> {
   }
   const base = env.SAEYON_BASE_URL.replace(/\/$/, '');
   const headers = { authorization: `Bearer ${env.SAEYON_API_TOKEN}`, accept: 'application/json' };
-  const [agents, schedules, budget] = await Promise.all([
+  const [agents, schedules, budget, backlog, kaavalan] = await Promise.all([
     fetchJson(`${base}/api/config/agents`, { headers }).catch(() => null),
     fetchJson(`${base}/api/assistant/schedules`, { headers }).catch(() => null),
     fetchJson(`${base}/api/budget`, { headers }).catch(() => null),
+    fetchJson(`${base}/api/backlog`, { headers }).catch(() => null),
+    fetchJson(`${base}/api/assistant/kaavalan`, { headers }).catch(() => null),
   ]);
-  const anyLive = agents !== null || schedules !== null || budget !== null;
-  return { source: anyLive ? 'live' : 'demo', agents, schedules, budget };
+  const anyLive = agents !== null || schedules !== null || budget !== null || backlog !== null || kaavalan !== null;
+  return { source: anyLive ? 'live' : 'demo', agents, schedules, budget, backlog, kaavalan };
 }
 
 async function fetchCloudflare(env: SnapshotEnv): Promise<CitySnapshot['cloudflare']> {

@@ -1,11 +1,11 @@
 /**
- * Raycast picking for System Citadel nodes, Provider Guild towers, articulated trains, and infra.
+ * Raycast picking for System Citadel nodes, Provider Guild towers, Work Shuttles, and infra.
  */
 import * as THREE from 'three';
 import type { BuildingDef } from '../engine/cityLayout';
 
 export interface PickResult {
-  kind: 'system-node' | 'guild' | 'train' | 'building' | 'cf' | 'aws' | 'none';
+  kind: 'system-node' | 'guild' | 'work-job' | 'train' | 'building' | 'cf' | 'aws' | 'none';
   id: string;
   label: string;
   point: THREE.Vector3;
@@ -26,6 +26,7 @@ function resolveUserData(object: THREE.Object3D | null): Record<string, unknown>
       ud &&
       (ud.nodeId ||
         ud.guildId ||
+        ud.workJobId ||
         ud.trainId ||
         ud.buildingId ||
         ud.instanceIndex !== undefined ||
@@ -69,6 +70,14 @@ export function pickScene(
     }
 
     const ud = resolveUserData(hit.object);
+    if (ud.workJobId) {
+      return {
+        kind: 'work-job',
+        id: String(ud.workJobId),
+        label: String(ud.label ?? ud.workJobId),
+        point: hit.point,
+      };
+    }
     if (ud.guildId) {
       return {
         kind: 'guild',
