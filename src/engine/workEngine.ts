@@ -34,17 +34,17 @@ export const DEFAULT_BACKLOG_TELEMETRY: BacklogTelemetry = {
   maxParallelWorkers: 3,
   plannerActive: false,
   queues: {
-    ready: [
-      { key: 'saeyon__012', title: 'Weekly OpenRouter Watch diff', roleTier: 'routine', modelId: 'deepseek/deepseek-chat', status: 'ready' },
-      { key: 'modelopolis__009', title: 'Add S3 backup health widget', roleTier: 'standard', modelId: 'anthropic/claude-sonnet-4', status: 'ready' },
-    ],
+    ready: [],
     in_progress: [],
-    needs_review: [
-      { key: 'modelopolis__008', title: 'Parallel worker track telemetry', roleTier: 'complex', modelId: 'anthropic/claude-opus-4', status: 'needs_review' },
-    ],
+    needs_review: [],
     done: [
-      { key: 'modelopolis__005', title: 'Three.js city renderer & HUD', roleTier: 'standard', modelId: 'anthropic/claude-sonnet-4', status: 'done' },
-      { key: 'modelopolis__004', title: 'Collision & stagger engine', roleTier: 'standard', modelId: 'anthropic/claude-sonnet-4', status: 'done' },
+      { key: 'modelopolis__007', title: 'Live snapshot & HUD telemetry', roleTier: 'standard', modelId: 'anthropic/claude-sonnet-4', status: 'done' },
+      { key: 'modelopolis__006', title: 'Cost estimator & gauges', roleTier: 'standard', modelId: 'anthropic/claude-sonnet-4', status: 'done' },
+      { key: 'modelopolis__005', title: 'Three.js 3D campus renderer', roleTier: 'complex', modelId: 'anthropic/claude-opus-4', status: 'done' },
+      { key: 'modelopolis__004', title: 'Schedule collision engine', roleTier: 'standard', modelId: 'anthropic/claude-sonnet-4', status: 'done' },
+      { key: 'modelopolis__003', title: 'Deterministic layout engine', roleTier: 'standard', modelId: 'anthropic/claude-sonnet-4', status: 'done' },
+      { key: 'modelopolis__002', title: 'OpenRouter 12h cache engine', roleTier: 'routine', modelId: 'deepseek/deepseek-chat', status: 'done' },
+      { key: 'modelopolis__001', title: 'Modelopolis core setup', roleTier: 'routine', modelId: 'deepseek/deepseek-chat', status: 'done' },
     ],
     failed: [],
   },

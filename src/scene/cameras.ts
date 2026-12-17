@@ -20,8 +20,8 @@ export interface CameraState {
 
 const PRESETS: Record<CameraPreset, CameraState> = {
   overview: {
-    position: new THREE.Vector3(30, 215, 355),
-    target: new THREE.Vector3(0, 16, 15),
+    position: new THREE.Vector3(15, 148, 255),
+    target: new THREE.Vector3(5, 14, 10),
   },
   'street-fly': {
     position: new THREE.Vector3(-76, 38, 92),

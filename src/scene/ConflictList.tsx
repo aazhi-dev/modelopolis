@@ -161,10 +161,10 @@ export default function ConflictList({
           </div>
         </section>
 
-        {/* Backlog Warehouse Queues */}
+        {/* Backlog Queue Status */}
         <section className="space-y-1.5">
           <div className="text-slate-500 text-[10px] font-mono uppercase tracking-widest">
-            Warehouse Backlog Racks
+            Backlog Queue Status
           </div>
           <div className="grid grid-cols-4 gap-1.5 text-center">
             <div className="rounded bg-slate-900/70 border border-slate-800 py-1.5">
@@ -185,12 +185,20 @@ export default function ConflictList({
             </div>
           </div>
 
-          {backlog.queues.ready.slice(0, 4).map((t) => (
-            <div key={t.key} className="rounded border border-slate-800/80 bg-slate-900/40 px-2.5 py-1.5 flex items-center justify-between gap-2 text-[10px]">
-              <span className="text-slate-200 font-mono truncate">{t.key} · {t.title}</span>
-              <span className="text-cyan-300 font-mono shrink-0">{t.roleTier}</span>
+          {backlog.queues.ready.length === 0 && backlog.queues.needs_review.length === 0 && backlog.queues.failed.length === 0 ? (
+            <div className="text-[11px] font-mono text-emerald-300/90 py-1">
+              ✓ Queue clear — {backlog.queues.done.length} tasks completed
             </div>
-          ))}
+          ) : (
+            [...backlog.queues.ready, ...backlog.queues.needs_review, ...backlog.queues.failed]
+              .slice(0, 4)
+              .map((t) => (
+                <div key={t.key} className="rounded border border-slate-800/80 bg-slate-900/40 px-2.5 py-1.5 flex items-center justify-between gap-2 text-[10px]">
+                  <span className="text-slate-200 font-mono truncate">{t.key} · {t.title}</span>
+                  <span className="text-cyan-300 font-mono shrink-0">{t.status}</span>
+                </div>
+              ))
+          )}
         </section>
 
         <section className="space-y-1">

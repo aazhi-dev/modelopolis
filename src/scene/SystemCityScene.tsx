@@ -61,6 +61,7 @@ export default function SystemCityScene({
   const rafRef = useRef<number>(0);
 
   const pickTargetsRef = useRef<THREE.Object3D[]>([]);
+  const groundUpdateRef = useRef<((elapsed: number, activeHour: number) => void) | null>(null);
   const archUpdateRef = useRef<((elapsed: number, busyIds: Set<string>) => void) | null>(null);
   const tracksUpdateRef = useRef<
     ((
@@ -173,16 +174,18 @@ export default function SystemCityScene({
     rimLight.position.set(-220, 140, -200);
     scene.add(rimLight);
 
-    scene.add(createSystemGround());
+    const groundEnv = createSystemGround();
+    scene.add(groundEnv.group);
+    groundUpdateRef.current = groundEnv.update;
     const cityGroup = new THREE.Group();
     cityGroup.name = 'systemCity';
     scene.add(cityGroup);
     cityGroupRef.current = cityGroup;
 
-    // Calibrated UnrealBloomPass: clean crisp glow on active Trails & neon collars without washing out cards
+    // Calibrated UnrealBloomPass for clean HDR glow on neon fins, laser curtains, and active Trails
     const composer = new EffectComposer(renderer);
     composer.addPass(new RenderPass(scene, camera));
-    const bloomPass = new UnrealBloomPass(new THREE.Vector2(w, h), 0.36, 0.32, 0.8);
+    const bloomPass = new UnrealBloomPass(new THREE.Vector2(w, h), 0.44, 0.36, 0.72);
     composer.addPass(bloomPass);
     composer.addPass(new OutputPass());
     composerRef.current = composer;
@@ -232,6 +235,8 @@ export default function SystemCityScene({
         dirLightRef.current.color.setHex(cfg.directional);
         dirLightRef.current.intensity = cfg.intensity * 1.08;
       }
+
+      groundUpdateRef.current?.(elapsed, activeHour);
 
       const workSnap = tracksUpdateRef.current?.(delta, elapsed, cm, wd, replayRef.current);
       const busyIds = new Set<string>();
