@@ -9,5 +9,5 @@ compatibility_flags = ["nodejs_compat"]
 
 [[kv_namespaces]]
 binding = "MODELOPOLIS_CACHE"
-# id is provisioned per environment; left unset for local/dev builds.
-id = "00000000000000000000000000000000"
+# KV namespace provisioned via `wrangler kv namespace create MODELOPOLIS_CACHE`.
+id = "cab56b9c91424f5a8c6f6f3e9e227780"
