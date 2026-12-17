@@ -53,31 +53,31 @@ export function createRoofProps(buildings: BuildingDef[]): THREE.Group {
     helipad: (b) => {
       const m = new THREE.Mesh(helpadGeo, helpadMat);
       m.position.set(b.x, b.height + 0.1, b.z);
-      m.userData = { buildingId: b.id };
+      m.userData = { buildingId: b.id, modelId: b.modelId, label: b.label };
       group.add(m);
     },
     crane: (b) => {
       const m = new THREE.Mesh(craneGeo, craneMat);
       m.position.set(b.x + b.width * 0.3, b.height + 2, b.z);
-      m.userData = { buildingId: b.id };
+      m.userData = { buildingId: b.id, modelId: b.modelId, label: b.label };
       group.add(m);
     },
     crown: (b) => {
       const m = new THREE.Mesh(crownGeo, crownMat);
       m.position.set(b.x, b.height + 1, b.z);
-      m.userData = { buildingId: b.id };
+      m.userData = { buildingId: b.id, modelId: b.modelId, label: b.label };
       group.add(m);
     },
     searchlight: (b) => {
       const m = new THREE.Mesh(searchGeo, searchMat);
       m.position.set(b.x - b.width * 0.3, b.height + 0.75, b.z);
-      m.userData = { buildingId: b.id };
+      m.userData = { buildingId: b.id, modelId: b.modelId, label: b.label };
       group.add(m);
     },
     condemned: (b) => {
       const m = new THREE.Mesh(condemnedGeo, condemnedMat);
       m.position.set(b.x, b.height + 0.15, b.z);
-      m.userData = { buildingId: b.id };
+      m.userData = { buildingId: b.id, modelId: b.modelId, label: b.label };
       group.add(m);
     },
   };

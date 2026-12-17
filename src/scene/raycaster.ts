@@ -9,6 +9,11 @@ export interface PickResult {
   id: string;
   label: string;
   point: THREE.Vector3;
+  /** modelId for building picks — used by Inspector for data lookup */
+  modelId?: string;
+  /** raw model data attached by scene after pick, if available */
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  model?: any;
 }
 
 const _raycaster = new THREE.Raycaster();
@@ -35,6 +40,7 @@ export function pickScene(
         id: String(ud.buildingId ?? ud.instanceIndex ?? ''),
         label: String(ud.label ?? ud.buildingId ?? ''),
         point: hit.point,
+        modelId: ud.modelId ? String(ud.modelId) : undefined,
       };
     }
     if (ud.trainId) {

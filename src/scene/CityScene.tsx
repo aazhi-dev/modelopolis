@@ -27,6 +27,7 @@ interface CitySceneProps {
   models: OpenRouterCatalogModel[];
   cameraPreset?: CameraPreset;
   clockMinutes?: number; // 0–1439 IST
+  onPick?: (result: PickResult) => void;
 }
 
 const SAMPLE_BEACONS: BeaconDef[] = [
@@ -35,7 +36,7 @@ const SAMPLE_BEACONS: BeaconDef[] = [
   { id: 'b3', x: -60, z: -20, kind: 'amber' },
 ];
 
-export default function CityScene({ models, cameraPreset = 'overview', clockMinutes }: CitySceneProps) {
+export default function CityScene({ models, cameraPreset = 'overview', clockMinutes, onPick }: CitySceneProps) {
   const mountRef = useRef<HTMLDivElement>(null);
   const sceneRef = useRef<THREE.Scene | null>(null);
   const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
@@ -52,7 +53,7 @@ export default function CityScene({ models, cameraPreset = 'overview', clockMinu
   const presetRef = useRef<CameraPreset>(cameraPreset);
   const trainCamActiveRef = useRef(false);
 
-  const [pickInfo, setPickInfo] = useState<PickResult | null>(null);
+  const [, setPickInfo] = useState<PickResult | null>(null);
 
   // Build layout from models (expensive — only on mount/model change)
   const getLayout = useCallback((ms: OpenRouterCatalogModel[]) => {
@@ -249,6 +250,9 @@ export default function CityScene({ models, cameraPreset = 'overview', clockMinu
     }
   }, [cameraPreset]);
 
+  const onPickRef = useRef(onPick);
+  onPickRef.current = onPick;
+
   const handleClick = useCallback((e: React.MouseEvent<HTMLDivElement>) => {
     if (!rendererRef.current || !cameraRef.current) return;
     const result = pickScene(
@@ -257,17 +261,11 @@ export default function CityScene({ models, cameraPreset = 'overview', clockMinu
       cameraRef.current,
       pickTargetsRef.current,
     );
-    if (result.kind !== 'none') setPickInfo(result);
+    if (result.kind !== 'none') {
+      setPickInfo(result);
+      onPickRef.current?.(result);
+    }
   }, []);
 
-  return (
-    <div className="relative w-full h-full" ref={mountRef} onClick={handleClick}>
-      {pickInfo && pickInfo.kind !== 'none' && (
-        <div className="absolute top-4 left-4 z-10 bg-black/80 border border-neutral-700 rounded p-3 text-xs text-neutral-200 max-w-xs pointer-events-none">
-          <div className="font-semibold text-cyan-400 uppercase tracking-widest mb-1">{pickInfo.kind}</div>
-          <div className="font-mono">{pickInfo.label || pickInfo.id}</div>
-        </div>
-      )}
-    </div>
-  );
+  return <div className="w-full h-full" ref={mountRef} onClick={handleClick} />;
 }
